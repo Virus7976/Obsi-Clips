@@ -1,5 +1,12 @@
 # What's new
 
+## 0.9.4 (5 Dec 2026)
+
+**ObsiRead book quotes show their chapter.**
+
+- A quote from a book in ObsiRead now shows its chapter beside the book name, the same as a Readest quote. A clip you put in a note shows it too.
+- It needs ObsiRead 0.21.8 or newer, which writes the chapter on each book quote.
+
 ## 0.9.3 (25 Nov 2026)
 
 **Search deeper with AI reads every clip.**

@@ -49,14 +49,15 @@ const COLOR_NAMES = new Set(["yellow", "red", "green", "blue", "purple", "orange
 const EMOJI_RE = /(🟡|🔴|🟢|🔵|🟣|🟠|🟤|⚫|⚪|⭐)️?/u;
 const TIME_LINE = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\(([^)\s]+)\)((?:\s+#[\p{L}\p{N}_/-]+)*)\s*$/u;
 const BIBLE_LINE = /^\[Open in Obsi Bible\]\(([^)\s]+)\)((?:\s+#[\p{L}\p{N}_/-]+)*)\s*$/iu;
-const ARROW_LINK = /\s*\[↗\]\(([^)\s]+)\)/;
+// ObsiRead's link back: [↗](link), or [Chapter 7 ↗](link) on a book quote, which names where it is.
+const ARROW_LINK = /\s*\[(?:([^\]\n]*?)\s+)?↗\]\(([^)\s]*)\)/;
 const BLOCK_ID = /\s\^([A-Za-z0-9-]+)\s*$/;
 const TRAILING_TAGS = /((?:\s+#[\p{L}\p{N}_/-]+)+)\s*$/u;
 
 function cleanText(s: string): string {
 	return s
 		.replace(/==/g, "")
-		.replace(/\[↗\]\([^)]*\)/g, "")
+		.replace(/\[(?:[^\]\n]*?\s+)?↗\]\([^)]*\)/g, "")
 		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
 		.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2")
 		.replace(/\*{1,3}([^*]+)\*{1,3}/g, "$1")
@@ -219,7 +220,8 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			if (format === "quote" && !callout && !plainQuotes && !/==|🟡|🔴|🟢|🔵|🟣|🟠/u.test(text) && !ARROW_LINK.test(text) && !blockId) continue;
 			const arrow = ARROW_LINK.exec(text);
 			if (arrow) {
-				link = arrow[1];
+				link = arrow[2];
+				if (arrow[1]?.trim()) where = arrow[1].trim();
 				format = "obsiread";
 				text = text.replace(ARROW_LINK, "");
 			}

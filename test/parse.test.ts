@@ -42,6 +42,21 @@ test("ObsiRead clip with the arrow link and inline tags", () => {
 	assert.equal(c.format, "obsiread");
 });
 
+test("ObsiRead book clip names its chapter on the arrow link, even with no link", () => {
+	const body = [
+		"> ==🟢The book fascinated him.== [Chapter 9 ↗]()",
+		"",
+		"> ==🟡He loved Big Brother.== [Part Three, Chapter 6 ↗](https://x.com/b)",
+	].join("\n");
+	const [a, b] = parseClips(body);
+	assert.equal(a.text, "The book fascinated him.");
+	assert.equal(a.where, "Chapter 9");
+	assert.equal(a.link, "");
+	assert.equal(a.format, "obsiread");
+	assert.equal(b.where, "Part Three, Chapter 6");
+	assert.equal(b.link, "https://x.com/b");
+});
+
 test("Obsi Bible clip takes its verse and colour from the heading, and the note after", () => {
 	const body = [
 		"# Mark highlights",
