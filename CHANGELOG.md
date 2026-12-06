@@ -1,5 +1,12 @@
 # What's new
 
+## 0.9.5 (6 Dec 2026)
+
+**Search deeper finds clips that say it in other words.**
+
+- A long clip used to show AI only its first line. Now AI sees the part of the clip that is about your search. A search for "gullible" now finds a quote that says "deceived" halfway through.
+- When AI finds nothing, or part of the ask fails, the answer is not kept. Search again and AI looks again.
+
 ## 0.9.4 (5 Dec 2026)
 
 **ObsiRead book quotes show their chapter.**

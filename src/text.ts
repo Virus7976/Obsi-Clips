@@ -161,6 +161,30 @@ export function plural(n: number, one: string, many = one + "s"): string {
 	return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }
 
+/**
+ * Like clip, but when a long text has one of [words] only after the first [n] letters, the piece around that word is
+ * kept instead of the start. So AI, reading short pieces, still sees "deceived" in a long quote when you search
+ * "gullible". A word matches on its stem: "deceive" finds "deceived".
+ */
+export function clipAround(text: string, n: number, words: string[]): string {
+	if (text.length <= n || !words.length) return clip(text, n);
+	const low = text.toLowerCase();
+	let at = -1;
+	for (const w of words) {
+		const word = w.toLowerCase().trim();
+		if (word.length < 3) continue;
+		const stem = word.length > 5 ? word.slice(0, word.length - 2) : word;
+		const m = new RegExp("\\b" + stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).exec(low);
+		if (m && (at < 0 || m.index < at)) at = m.index;
+	}
+	if (at < 0 || at + 12 <= n) return clip(text, n);
+	// Start a little before the word, at a space, so the piece reads as words.
+	let from = Math.max(0, at - Math.floor(n / 3));
+	const sp = text.indexOf(" ", from);
+	if (from > 0 && sp > 0 && sp < at) from = sp + 1;
+	return "…" + clip(text.slice(from), n);
+}
+
 /** Cuts text to about n letters at a word end, with an ellipsis. */
 export function clip(text: string, n: number): string {
 	if (text.length <= n) return text;

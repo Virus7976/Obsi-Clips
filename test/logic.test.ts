@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { QuoteMatcher, nearCopies } from "../src/match";
 import { Relater } from "../src/relate";
 import { EMPTY_QUERY, groupHits, keepLater, pickDaily, runQuery, splitSearch, type Clip, type ClipState } from "../src/model";
-import { fuzzyMatch, hashId, keywords, normalize } from "../src/text";
+import { clipAround, fuzzyMatch, hashId, keywords, normalize } from "../src/text";
 
 const DAY = 86400000;
 const NOW = Date.UTC(2026, 10, 21, 12);
@@ -123,4 +123,17 @@ test("fuzzyMatch: every word must match; typos and letters in order", () => {
 	assert.equal(fuzzyMatch("tomorrow pasta", "Tomorrow was never a day"), null);
 	const m = fuzzyMatch("never", "Tomorrow was never a day");
 	assert.deepEqual(m?.ranges, [[13, 18]]);
+});
+
+test("a long clip is cut at the part with a topic word, not only at its start", () => {
+	const t =
+		"It follows from what has gone before that the general will is always right and tends to the public advantage; but it does not follow that the deliberations of the people are always equally correct. The people is never corrupted, but it is often deceived.";
+	const got = clipAround(t, 110, ["gullible", "deceive", "trust"]);
+	assert.ok(got.startsWith("…"), got);
+	assert.ok(got.includes("deceived"), got);
+	assert.ok(got.length <= 112, got);
+	// A word already in the first part, or no word at all: the start, as before.
+	assert.ok(clipAround(t, 110, ["general"]).startsWith("It follows"));
+	assert.ok(clipAround(t, 110, ["banana"]).startsWith("It follows"));
+	assert.equal(clipAround("Short one.", 110, ["short"]), "Short one.");
 });

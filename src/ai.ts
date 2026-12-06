@@ -1,7 +1,7 @@
 // Optional AI help. It never writes text for you: it only helps find your own clips and suggests tags.
 // Off until set up. Every call sends little text, asks for a short answer, and the answer is kept.
 import { requestUrl, type App } from "obsidian";
-import { clip as cut, hashId } from "./text";
+import { clip as cut, clipAround, hashId } from "./text";
 import { addressProblem } from "./safety";
 import { PHONE_SECRET, PROVIDERS, type AiSettings, type PluginData } from "./settings";
 
@@ -29,10 +29,12 @@ function evenParts<T>(list: T[], n: number): T[][] {
 	return out;
 }
 
-/** "1. words (source) [note: …]", one clip a line. */
-function numbered(list: FindClip[], textCut: number, noteCut: number): string {
+/** "1. words (source) [note: …]", one clip a line. A long clip shows the piece with one of [words] in it. */
+function numbered(list: FindClip[], textCut: number, noteCut: number, words: string[] = []): string {
 	const flat = (t: string) => t.replace(/\s+/g, " ").trim();
-	return list.map((c, i) => `${i + 1}. ${cut(flat(c.text), textCut)} (${cut(c.source, 40)})${c.note?.trim() ? " [note: " + cut(flat(c.note), noteCut) + "]" : ""}`).join("\n");
+	return list
+		.map((c, i) => `${i + 1}. ${clipAround(flat(c.text), textCut, words)} (${cut(c.source, 40)})${c.note?.trim() ? " [note: " + clipAround(flat(c.note), noteCut, words) + "]" : ""}`)
+		.join("\n");
 }
 
 /** The ids for the numbers AI gave, in its order. Numbers out of range are dropped. */
@@ -285,38 +287,42 @@ export class Ai {
 		const q = query.replace(/\s+/g, " ").trim().slice(0, 200);
 		if (!q || !this.usable() || !clips.length) return clips.length ? null : [];
 		const list = clips.slice(0, FIND_MAX);
-		const key = hashId("f3|" + q.toLowerCase() + "|" + list.map((c) => c.id).join(","));
+		const key = hashId("f4|" + q.toLowerCase() + "|" + list.map((c) => c.id).join(","));
 		const memo = this.data().memo.picks;
 		if (memo[key]) return memo[key];
 		return this.once("f" + key, async () => {
+			// Words on the topic, so a long clip is shown at the part about it, not only at its start.
+			const words = await this.meaningWords(q, true).catch(() => [] as string[]);
 			let short = list;
+			// Kept only when every ask answered: a part that failed would be remembered as "nothing" for good.
+			let whole = true;
 			if (list.length > RANK_BATCH) {
-				const got = await Promise.all(evenParts(list, SKIM_BATCH).map((part) => this.skim(q, part)));
+				const got = await Promise.all(evenParts(list, SKIM_BATCH).map((part) => this.skim(q, part, words)));
 				if (got.every((g) => !g)) return null;
+				if (got.some((g) => !g)) whole = false;
 				const keep = new Set(got.flatMap((g) => g ?? []));
 				short = list.filter((c) => keep.has(c.id));
 			}
-			if (!short.length) {
-				this.remember(memo, key, []);
-				return [];
-			}
-			const got = await Promise.all(evenParts(short, RANK_BATCH).map((part) => this.rank(q, part)));
+			// Nothing found is not remembered, so the next try asks again.
+			if (!short.length) return [];
+			const got = await Promise.all(evenParts(short, RANK_BATCH).map((part) => this.rank(q, part, words)));
 			if (got.every((g) => !g)) return null;
+			if (got.some((g) => !g)) whole = false;
 			// Highest score first, across every ask.
 			const ids = [...new Set(got.flatMap((g) => g ?? []).sort((a, b) => b.s - a.s).map((x) => x.id))];
-			this.remember(memo, key, ids);
+			if (whole && ids.length) this.remember(memo, key, ids);
 			return ids;
 		});
 	}
 
 	/** Step 1 of search deeper: the numbered clips that may be about the topic. Generous: step 2 looks closer. */
-	private async skim(q: string, list: FindClip[]): Promise<string[] | null> {
+	private async skim(q: string, list: FindClip[], words: string[] = []): Promise<string[] | null> {
 		const out = await this.askJson<{ ids?: unknown }>(
 			"A person searches their own saved quotes for a topic. Pick every numbered quote that may be about that topic, " +
 				"even in other words, for it or against it, or showing it in a story. Leave out quotes plainly about something " +
 				"else. When unsure, pick it: a second step looks closer. " +
 				'Answer with JSON only: {"ids": [numbers]}.',
-			"I am looking for: " + q + "\n\nMy saved quotes:\n" + numbered(list, SKIM_CUT, 60),
+			"I am looking for: " + q + "\n\nMy saved quotes:\n" + numbered(list, SKIM_CUT, 60, words),
 			240,
 		);
 		if (!out || !Array.isArray(out.ids)) return null;
@@ -327,7 +333,7 @@ export class Ai {
 	 * Step 2 of search deeper: AI scores each clip from 0 to 5 and the ones at 3 and up are kept.
 	 * A score for every clip makes AI judge each one, which keeps out more of the clips that only share a word.
 	 */
-	private async rank(q: string, list: FindClip[]): Promise<{ id: string; s: number }[] | null> {
+	private async rank(q: string, list: FindClip[], words: string[] = []): Promise<{ id: string; s: number }[] | null> {
 		const out = await this.askJson<{ scores?: unknown }>(
 			"A person searches their own saved quotes. Write the topic they mean in a few words. Then score each numbered quote: " +
 				"5 = exactly what they look for; 4 = clearly about that topic, even in other words; 3 = partly about it; " +
@@ -335,7 +341,7 @@ export class Ai {
 				"remember it wrong or only in part: match the idea, the context and who said it (the source is in brackets, and " +
 				"their own note on a quote after it). " +
 				'Answer with JSON only: {"topic": "...", "scores": [one number for each quote, in order]}.',
-			"I am looking for: " + q + "\n\nMy saved quotes:\n" + numbered(list, RANK_CUT, 120),
+			"I am looking for: " + q + "\n\nMy saved quotes:\n" + numbered(list, RANK_CUT, 120, words),
 			60 + list.length * 3,
 		);
 		if (!out || !Array.isArray(out.scores)) return null;
