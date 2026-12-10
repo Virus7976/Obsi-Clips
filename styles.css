@@ -864,3 +864,91 @@ a.oc-ai-keylink.is-hidden { display: none; }
 .oc-keys td { padding: var(--size-2-2) var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); vertical-align: middle; }
 .oc-keys td:first-child { white-space: nowrap; width: 1%; }
 .oc-keys kbd { margin-right: var(--size-2-2); }
+
+/* ---------------------------------------------------------------- Side bar: Obsidian's own look */
+/* The side bar looks like the panes around it (the file list, Search): rows, not boxes, in Obsidian's own
+   sizes and colours. A row lights up on hover and when the keys are on it, as a file does in the file list. */
+
+.oc-panel-search { padding: var(--size-4-2) var(--size-4-2) var(--size-4-1); flex: none; }
+.oc-panel-search .search-input-container { margin: 0; width: 100%; }
+.oc-panel-search input::-webkit-search-cancel-button { display: none; }
+.oc-panel-search input:placeholder-shown + .search-input-clear-button { display: none; }
+.oc-panel .oc-panel-head {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	min-width: 0;
+	padding: var(--size-4-1) var(--size-4-3) var(--size-4-1);
+	flex: none;
+}
+.oc-panel .oc-panel-title { font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); color: var(--text-muted); flex: none; }
+.oc-panel .oc-panel-sub { font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.oc-panel .oc-panel-body { padding: 0 var(--size-4-2) var(--size-4-8); gap: 2px; }
+.oc-panel .oc-divider {
+	margin: var(--size-4-3) 0 var(--size-4-1);
+	padding: 0 var(--size-4-2);
+	text-transform: none;
+	letter-spacing: normal;
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+}
+.oc-panel .oc-loading { padding: var(--size-4-3) var(--size-4-2); text-align: left; font-size: var(--font-ui-smaller); }
+.oc-panel .oc-muted.oc-pad { padding: var(--size-4-2); font-size: var(--font-ui-smaller); }
+
+/* A clip: a row like a file in the file list. Its marker colour is a thin line at the left, like the guide lines there. */
+.oc-panel .oc-card,
+.oc-panel .oc-card.is-compact,
+.oc-panel .oc-card.is-quiet {
+	border: none;
+	border-radius: var(--radius-s);
+	background: transparent;
+	box-shadow: none;
+	padding: 6px var(--size-4-2) 6px calc(var(--size-4-2) + 6px);
+	transition: none;
+}
+.oc-panel .oc-card::before { left: 2px; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: rgba(var(--oc-c), 0.75); }
+.oc-panel .oc-card:not([data-color])::before { background: var(--nav-indentation-guide-color, var(--background-modifier-border)); }
+.oc-panel .oc-card:hover { background: var(--nav-item-background-hover); }
+.oc-panel .oc-card:focus-visible,
+.oc-panel .oc-card:focus-within:has(:focus-visible),
+.oc-panel .oc-card.sidebar-jump-stop { background: var(--nav-item-background-active); box-shadow: none; outline: none; }
+.oc-panel .oc-card.is-open { background: var(--nav-item-background-active); }
+.oc-panel .oc-card-main { gap: 2px; }
+.oc-panel .oc-text,
+.oc-panel .oc-card.is-compact .oc-text,
+.oc-panel .oc-card.is-quiet .oc-text {
+	font-family: var(--font-interface);
+	font-size: var(--nav-item-size);
+	line-height: var(--line-height-tight, 1.35);
+	color: var(--nav-item-color);
+}
+.oc-panel .oc-card:hover .oc-text,
+.oc-panel .oc-card.is-open .oc-text,
+.oc-panel .oc-card:focus-visible .oc-text { color: var(--nav-item-color-hover); }
+.oc-panel .oc-card.is-compact .oc-text { -webkit-line-clamp: 3; }
+.oc-panel .oc-note { font-size: var(--font-ui-smaller); padding-left: 8px; }
+.oc-panel .oc-meta { gap: 0 8px; color: var(--text-faint); }
+.oc-panel .oc-src { color: var(--text-faint); gap: 4px; }
+.oc-panel .oc-src-icon svg { width: 12px; height: 12px; }
+.oc-panel .oc-tag { height: 18px; padding: 0 6px; border-radius: 9px; background: transparent; color: var(--text-faint); }
+.oc-panel .oc-tag:hover { color: var(--text-accent); background: transparent; }
+
+/* The buttons of a row: small icons at its right, as in the header of a pane. No box around them. */
+.oc-panel .oc-actions {
+	top: 2px;
+	right: 2px;
+	padding: 0;
+	gap: 0;
+	box-shadow: none;
+	border-radius: var(--radius-s);
+	background: var(--background-secondary);
+	transition: none;
+}
+.oc-panel .oc-card .oc-actions .oc-icon-btn { color: var(--icon-color); }
+.oc-panel:not(.is-mobile) .oc-card .oc-actions .oc-icon-btn { width: 24px; height: 24px; }
+.oc-panel .oc-card .oc-actions .oc-icon-btn:hover,
+.oc-panel .oc-card .oc-actions .oc-icon-btn:focus-visible,
+.oc-panel .oc-card .oc-actions .oc-icon-btn.sidebar-jump-control { color: var(--icon-color-hover); background: var(--background-modifier-hover); }
+.oc-panel .oc-actions .oc-icon-btn svg { width: var(--icon-s, 16px); height: var(--icon-s, 16px); }
+.oc-panel .oc-actions .oc-put { color: var(--icon-color); }

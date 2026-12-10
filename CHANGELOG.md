@@ -1,5 +1,14 @@
 # What's new
 
+## 0.9.6 (10 Dec 2026)
+
+**Search deeper reads the clips close in meaning too. The side bar looks like Obsidian.**
+
+![The Clips side bar in Obsidian's own look](https://raw.githubusercontent.com/Virus7976/Obsi-Clips/main/docs/media/side-bar-native.png)
+
+- Search deeper used to skip the clips shown under "Close in meaning". The best clip could sit far down that list, and AI never looked at it. Now AI reads them too, and its finds come first, right under the word matches.
+- The side bar now uses Obsidian's own look: its search box, and rows like the file list instead of boxes. A row lights up when you point at it or move to it with the keys.
+
 ## 0.9.5 (6 Dec 2026)
 
 **Search deeper finds clips that say it in other words.**

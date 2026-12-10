@@ -25,8 +25,8 @@ export class PanelView extends ItemView {
 	private shown = 0;
 	/** Find by meaning for one search: null while AI looks. */
 	private meaning: { query: string; clips: Clip[] | null } | null = null;
-	/** The clips the search shows from this device, so AI only looks at others. */
-	private shownIds = new Set<string>();
+	/** The clips that match the words of the search. AI skips them; it reads the ones close in meaning too. */
+	private wordIds = new Set<string>();
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -50,11 +50,16 @@ export class PanelView extends ItemView {
 		root.empty();
 		root.addClass("oc-panel");
 		if (Platform.isMobile) root.addClass("is-mobile");
-		this.headEl = root.createDiv({ cls: "oc-panel-head" });
-		const search = root.createDiv({ cls: "oc-search is-small" });
-		setIcon(search.createSpan({ cls: "oc-search-icon" }), "search");
-		this.searchEl = search.createEl("input", { attr: { type: "search", placeholder: "Search all clips", "aria-label": "Search all clips", enterkeyhint: "search" } });
+		// Obsidian's own search box, on top, as in the Search pane.
+		const search = root.createDiv({ cls: "oc-panel-search" }).createDiv({ cls: "search-input-container" });
+		this.searchEl = search.createEl("input", { attr: { type: "search", placeholder: "Search all clips", "aria-label": "Search all clips", enterkeyhint: "search", spellcheck: "false" } });
 		this.searchEl.addEventListener("input", () => void this.draw());
+		search.createDiv({ cls: "search-input-clear-button", attr: { "aria-label": "Clear search" } }).addEventListener("click", () => {
+			this.searchEl.value = "";
+			void this.draw();
+			this.searchEl.focus();
+		});
+		this.headEl = root.createDiv({ cls: "oc-panel-head" });
 		this.bodyEl = root.createDiv({ cls: "oc-panel-body" });
 		const keys = { plugin: this.plugin, list: this.bodyEl, search: this.searchEl, deeper: () => this.searchDeeper() };
 		this.registerDomEvent(this.searchEl, "keydown", searchKeys(keys, () => {
@@ -150,13 +155,19 @@ export class PanelView extends ItemView {
 				.sort((a, b) => (b.m?.score ?? 0) - (a.m?.score ?? 0) || b.c.clipped - a.c.clipped)
 				.slice(0, 60);
 			head.createDiv({ cls: "oc-panel-sub oc-search-count", text: plural(hits.length, "clip") });
-			this.shownIds = new Set(hits.map((h) => h.c.id));
+			this.wordIds = new Set(hits.map((h) => h.c.id));
 			for (const h of hits) clipCard(body, this.plugin, h.c, { ...this.look(), ranges: h.m?.ranges.filter((r) => r[1] <= h.c.text.length) });
+			// AI's finds come right after the word matches: AI read the clips close in meaning too, and judged them better.
+			const found = this.meaning?.query === query ? (this.meaning.clips ?? []).filter((c) => !this.wordIds.has(c.id)).slice(0, 40) : [];
+			if (found.length) {
+				body.createDiv({ cls: "oc-divider oc-ai-start", text: "Found by AI" });
+				for (const c of found) clipCard(body, this.plugin, c, this.look());
+			}
 			// Meaning search on this device: clips close in meaning, right away, with no AI.
 			const meaning = this.plugin.meaning;
 			if (meaning.usable("search")) {
 				const pool = store.clips.filter((c) => !store.state(c.id).arch);
-				const near = meaning.near(query, pool, new Set(hits.map((h) => h.c.id)), 40);
+				const near = meaning.near(query, pool, new Set([...this.wordIds, ...found.map((c) => c.id)]), 40);
 				if (near.length) {
 					body.createDiv({ cls: "oc-divider", text: "Close in meaning" });
 					for (const n of near) clipCard(body, this.plugin, n.clip, this.look());
@@ -164,18 +175,14 @@ export class PanelView extends ItemView {
 					body.createDiv({ cls: "oc-loading oc-pad", text: meaning.state === "getting" ? "Getting the meaning model…" : "Starting meaning search…" });
 					return;
 				}
-				this.deeper(body, query, new Set([...hits.map((h) => h.c.id), ...near.map((n) => n.clip.id)]));
+				this.deeper(body, query, hits.length + near.length, found.length > 0);
 				return;
 			}
 			const m = this.meaning?.query === query ? this.meaning : null;
 			if (m) {
 				if (!m.clips) body.createDiv({ cls: "oc-loading oc-pad oc-ai-start", text: "AI is looking…" });
-				else if (!m.clips.length)
+				else if (!found.length)
 					body.createDiv({ cls: "oc-muted oc-pad oc-ai-start", text: this.plugin.ai.lastError ? "AI did not answer. " + this.plugin.ai.lastError : "Nothing close in meaning either. Try other words." });
-				else {
-					body.createDiv({ cls: "oc-divider oc-ai-start", text: "Found by AI" });
-					for (const c of m.clips.slice(0, 40)) clipCard(body, this.plugin, c, this.look());
-				}
 			} else if (!hits.length) {
 				const ai = this.plugin.ai.usable();
 				const getting = meaning.waking;
@@ -330,7 +337,7 @@ export class PanelView extends ItemView {
 		if (jump) this.showAi();
 		const store = this.plugin.store;
 		const pool = store.clips.filter((c) => !store.state(c.id).arch);
-		const clips = await aiFind(this.plugin, query, pool, new Set(this.shownIds));
+		const clips = await aiFind(this.plugin, query, pool, new Set(this.wordIds));
 		if (this.meaning?.query !== query) return;
 		this.meaning = { query, clips: clips ?? [] };
 		await this.draw();
@@ -339,23 +346,20 @@ export class PanelView extends ItemView {
 
 	/**
 	 * Under the results from this device: AI can look deeper, when it is set up. With nothing found, a box with a
-	 * button. With results, a small link under them. AI's finds go in their own part, without repeats.
+	 * button. With results, a small link under them. AI's finds go right after the word matches, without repeats.
 	 */
-	private deeper(body: HTMLElement, query: string, shown: Set<string>) {
+	private deeper(body: HTMLElement, query: string, shownCount: number, drawn: boolean) {
 		const m = this.meaning?.query === query ? this.meaning : null;
 		const ai = this.plugin.ai;
-		const none = shown.size === 0;
-		this.shownIds = shown;
+		const none = shownCount === 0;
 		if (m && !m.clips) {
 			body.createDiv({ cls: "oc-loading oc-pad oc-ai-start", text: "AI is looking…" });
 			return;
 		}
 		if (m) {
-			const fresh = (m.clips ?? []).filter((c) => !shown.has(c.id));
-			if (fresh.length) {
-				body.createDiv({ cls: "oc-divider oc-ai-start", text: "Found by AI" });
-				for (const c of fresh.slice(0, 40)) clipCard(body, this.plugin, c, this.look());
-			} else if (none) this.empty("No clips match", ai.lastError ? "AI did not answer. " + ai.lastError : "AI found nothing either. Try other words.", "", () => undefined);
+			// AI's finds are drawn already, right after the word matches.
+			if (drawn) return;
+			if (none) this.empty("No clips match", ai.lastError ? "AI did not answer. " + ai.lastError : "AI found nothing either. Try other words.", "", () => undefined);
 			else body.createDiv({ cls: "oc-muted oc-pad oc-ai-start", text: ai.lastError ? "AI did not answer. " + ai.lastError : "AI found nothing more." });
 			return;
 		}

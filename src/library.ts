@@ -203,9 +203,10 @@ export class LibraryView extends ItemView {
 
 	/** Also finds clips close in meaning: other words for the search, matched against your clips. */
 	private async addMeaning(words: string) {
-		// Search deeper: AI reads likely clips and keeps the ones that fit, after the results from this device.
+		// Search deeper: AI reads every clip but the close word matches, also the ones close in meaning, and keeps
+		// the ones that fit. Its finds go right after the close word matches.
 		if (this.deepFor === words) {
-			const have = new Set([...this.hits.map((h) => h.clip.id), ...this.extra.map((h) => h.clip.id)]);
+			const have = new Set(strongHits(this.hits, words).map((h) => h.clip.id));
 			const base = runQuery(this.plugin.store.clips, this.plugin.data.clips, { ...this.q, text: this.q.text.replace(words, "").trim() });
 			const found = await aiFind(this.plugin, words, base.map((h) => h.clip), have);
 			if (splitSearch(this.q.text).words.trim() !== words) return;
@@ -401,9 +402,13 @@ export class LibraryView extends ItemView {
 		}
 
 		// With results by meaning, they go right after the close matches and before the loose ones.
-		const nWords = splitSearch(this.q.text).words.split(/\s+/).filter(Boolean).length;
-		const strong = this.extra.length ? this.hits.filter((h) => h.score >= 8 * nWords) : this.hits;
-		const loose = this.extra.length ? this.hits.filter((h) => h.score < 8 * nWords) : [];
+		// AI's finds are shown once, in their own part right after the close matches.
+		const deepIds = new Set(this.deep.map((h) => h.clip.id));
+		const notDeep = (h: Hit) => !deepIds.has(h.clip.id);
+		const strongOnes = strongHits(this.hits, splitSearch(this.q.text).words);
+		const strong = (this.extra.length || this.deep.length ? strongOnes : this.hits).filter(notDeep);
+		const loose = this.extra.length || this.deep.length ? this.hits.filter((h) => !strongOnes.includes(h) && notDeep(h)) : [];
+		const extra = this.extra.filter(notDeep);
 		const groups = groupHits(strong, this.q.group, kindName);
 		// Cards are drawn a page at a time as you scroll, so a big library opens fast.
 		const queue: (() => void)[] = [];
@@ -425,17 +430,17 @@ export class LibraryView extends ItemView {
 			}
 			for (const h of g.hits) queue.push(() => this.card(body, h));
 		}
-		if (this.extra.length) {
-			queue.push(() => list.createDiv({ cls: "oc-divider", text: "Close in meaning" }));
-			for (const h of this.extra) queue.push(() => this.card(list, h));
-			if (loose.length) {
-				queue.push(() => list.createDiv({ cls: "oc-divider", text: "Loose matches" }));
-				for (const h of loose) queue.push(() => this.card(list, h));
-			}
-		}
 		if (this.deep.length) {
 			queue.push(() => list.createDiv({ cls: "oc-divider oc-ai-start", text: "Found by AI" }));
 			for (const h of this.deep) queue.push(() => this.card(list, h));
+		}
+		if (extra.length) {
+			queue.push(() => list.createDiv({ cls: "oc-divider", text: "Close in meaning" }));
+			for (const h of extra) queue.push(() => this.card(list, h));
+		}
+		if (loose.length) {
+			queue.push(() => list.createDiv({ cls: "oc-divider", text: "Loose matches" }));
+			for (const h of loose) queue.push(() => this.card(list, h));
 		}
 		// Under the results: AI can look deeper, when it is set up and has not looked already.
 		const aiLooked = this.plugin.settings.ai.meaning && !this.plugin.meaning.usable("search");
@@ -763,4 +768,10 @@ export class FilterModal extends Modal {
 	onClose() {
 		this.contentEl.empty();
 	}
+}
+
+/** Matches that fit every word of the search well, not only loosely. */
+function strongHits(hits: Hit[], words: string): Hit[] {
+	const n = words.split(/\s+/).filter(Boolean).length;
+	return hits.filter((h) => h.score >= 8 * n);
 }
