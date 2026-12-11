@@ -277,6 +277,12 @@ export class Ai {
 		});
 	}
 
+	/** The other words AI gave for this search before, if any. Asks nothing. */
+	knownWords(query: string): string[] {
+		const q = query.trim().toLowerCase().slice(0, 200);
+		return this.data().memo.words[hashId("3|" + q)] ?? [];
+	}
+
 	/**
 	 * Search deeper: AI finds the clips about the topic of a search, best first. Two steps:
 	 * 1. Skim: AI reads a short piece of every clip, 80 at a time, and keeps the ones that may fit.

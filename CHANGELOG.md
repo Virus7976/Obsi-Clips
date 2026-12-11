@@ -1,5 +1,15 @@
 # What's new
 
+## 0.9.8 (10 Dec 2026)
+
+**Search in the side bar looks like Obsidian's Search, and shows the part of a clip that matches.**
+
+![Search in the Clips side bar, grouped like Obsidian's Search](https://raw.githubusercontent.com/Virus7976/Obsi-Clips/main/docs/media/side-bar-search.png)
+
+- Results are grouped under their book or video, with an arrow to fold a group and a count, as Obsidian's Search groups by note. "4 clips" sits under the search box, and the matched words have Obsidian's own highlight.
+- A long clip starts at the part that matches, with "…" before it. A clip found by meaning or by AI starts at the first of your search words, or of AI's words for it. Click it to see all of it.
+- With Sidebar Jump 1.6.3, `j` and `k` move through the groups and clips, `l` and `h` move along a clip's buttons, and `Enter` uses the one you are on.
+
 ## 0.9.7 (10 Dec 2026)
 
 **The side bar has a row of buttons at the top, as above the file list.**

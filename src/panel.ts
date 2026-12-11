@@ -18,6 +18,8 @@ export class PanelView extends ItemView {
 	private headEl!: HTMLElement;
 	private searchEl!: HTMLInputElement;
 	private deeperBtn!: HTMLElement;
+	/** Groups of search results folded with their arrow, by book or video. */
+	private folded = new Set<string>();
 	private timer = 0;
 	private picks: string[] | null = null;
 	private picksFor = "";
@@ -160,21 +162,22 @@ export class PanelView extends ItemView {
 
 		// Searching shows every clip that matches, in any note.
 		if (query) {
-			head.createDiv({ cls: "oc-panel-title", text: "Search" });
 			const hits = store.clips
 				.filter((c) => !store.state(c.id).arch)
 				.map((c) => ({ c, m: fuzzyMatch(query, c.text + "\n" + c.source + "\n" + c.tags.map((t) => "#" + t).join(" ")) }))
 				.filter((x) => x.m)
 				.sort((a, b) => (b.m?.score ?? 0) - (a.m?.score ?? 0) || b.c.clipped - a.c.clipped)
 				.slice(0, 60);
-			head.createDiv({ cls: "oc-panel-sub oc-search-count", text: plural(hits.length, "clip") });
+			// "4 clips" under the search box, as Obsidian's Search pane says "265 results".
+			head.addClass("search-results-info");
+			head.createDiv({ cls: "search-results-result-count oc-search-count", text: plural(hits.length, "clip") });
 			this.wordIds = new Set(hits.map((h) => h.c.id));
-			for (const h of hits) clipCard(body, this.plugin, h.c, { ...this.look(), ranges: h.m?.ranges.filter((r) => r[1] <= h.c.text.length) });
+			this.results(body, hits.map((h) => ({ c: h.c, ranges: h.m?.ranges.filter((r) => r[1] <= h.c.text.length) })));
 			// AI's finds come right after the word matches: AI read the clips close in meaning too, and judged them better.
 			const found = this.meaning?.query === query ? (this.meaning.clips ?? []).filter((c) => !this.wordIds.has(c.id)).slice(0, 40) : [];
 			if (found.length) {
 				body.createDiv({ cls: "oc-divider oc-ai-start", text: "Found by AI" });
-				for (const c of found) clipCard(body, this.plugin, c, this.look());
+				this.results(body, found.map((c) => ({ c })));
 			}
 			// Meaning search on this device: clips close in meaning, right away, with no AI.
 			const meaning = this.plugin.meaning;
@@ -183,7 +186,7 @@ export class PanelView extends ItemView {
 				const near = meaning.near(query, pool, new Set([...this.wordIds, ...found.map((c) => c.id)]), 40);
 				if (near.length) {
 					body.createDiv({ cls: "oc-divider", text: "Close in meaning" });
-					for (const n of near) clipCard(body, this.plugin, n.clip, this.look());
+					this.results(body, near.map((n) => ({ c: n.clip })));
 				} else if (meaning.waking) {
 					body.createDiv({ cls: "oc-loading oc-pad", text: meaning.state === "getting" ? "Getting the meaning model…" : "Starting meaning search…" });
 					return;
@@ -297,6 +300,44 @@ export class PanelView extends ItemView {
 				this.picksFor = forPath;
 				void this.draw();
 			});
+		}
+	}
+
+	/**
+	 * Search results as Obsidian's Search pane shows them: under the name of each book or video, with an arrow to
+	 * fold it and a count, and its clips in a box below. In the order found: the best group first.
+	 */
+	private results(body: HTMLElement, list: { c: Clip; ranges?: CardOptions["ranges"] }[]) {
+		// Words a clip found by meaning or AI is shown around: the search, then AI's other words for it.
+		const query = this.searchEl.value.trim();
+		const focus = [...query.split(/\s+/), ...this.plugin.ai.knownWords(query)];
+		const groups = new Map<string, typeof list>();
+		for (const x of list) {
+			const key = x.c.source || "—";
+			if (!groups.has(key)) groups.set(key, []);
+			groups.get(key)?.push(x);
+		}
+		for (const [source, items] of groups) {
+			const shut = this.folded.has(source);
+			const group = body.createDiv({ cls: "search-result tree-item oc-result" + (shut ? " is-collapsed" : "") });
+			const title = group.createDiv({ cls: "search-result-file-title tree-item-self is-clickable" });
+			const arrow = title.createDiv({ cls: "tree-item-icon collapse-icon" + (shut ? " is-collapsed" : "") });
+			setIcon(arrow, "right-triangle");
+			title.createDiv({ cls: "tree-item-inner", text: source });
+			title.createDiv({ cls: "tree-item-flair-outer" }).createSpan({ cls: "tree-item-flair", text: String(items.length) });
+			title.addEventListener("click", () => {
+				if (this.folded.has(source)) this.folded.delete(source);
+				else this.folded.add(source);
+				void this.draw();
+			});
+			if (shut) continue;
+			const matches = group.createDiv({ cls: "search-result-file-matches" });
+			for (const x of items) {
+				const card = clipCard(matches, this.plugin, x.c, { ...this.look(), here: true, ranges: x.ranges, focus });
+				card.addClass("search-result-file-match");
+				// The matched words in Obsidian's own highlight.
+				card.querySelectorAll(".oc-hit").forEach((h) => h.addClass("search-result-file-matched-text"));
+			}
 		}
 	}
 

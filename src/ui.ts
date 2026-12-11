@@ -4,7 +4,7 @@ import type ClipsPlugin from "./main";
 import { KINDS, type Clip, type Kind, type Place } from "./model";
 import { originalLink } from "./insert";
 import { DEEP_ALL, DEEP_MAX, deepFind } from "./deep";
-import { plural, type Range } from "./text";
+import { firstWordAt, plural, startBefore, type Range } from "./text";
 
 export const kindName = (k: Kind) => KINDS.find((x) => x.id === k)?.name.replace(/s$/, "") ?? k;
 
@@ -70,6 +70,11 @@ export interface CardOptions {
 	textOnly?: boolean;
 	/** Words that made it match, shown small. */
 	why?: string[];
+	/**
+	 * Words of the search. A long clip is shown from the part with the first match (or else the first of these
+	 * words), with "…" before it, as Obsidian's Search shows a match. Opening the card shows all of it.
+	 */
+	focus?: string[];
 	/** Shown instead of the source line, for clips listed inside their own note. */
 	here?: boolean;
 	/** Clicking the card does this instead of opening it. */
@@ -101,7 +106,16 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	}
 	const main = card.createDiv({ cls: "oc-card-main" });
 	const text = main.createDiv({ cls: "oc-text" });
-	markText(text, c.text, o.ranges);
+	const at = o.ranges?.length ? o.ranges[0][0] : o.focus?.length ? firstWordAt(c.text, o.focus) : -1;
+	const from = at > 0 ? startBefore(c.text, at) : 0;
+	const showText = (whole: boolean) => {
+		text.empty();
+		if (whole || !from) return markText(text, c.text, o.ranges);
+		// "…" stands for the part cut off before; the marks move with the text.
+		text.appendText("…");
+		markText(text, c.text.slice(from), (o.ranges ?? []).filter((r) => r[0] >= from).map((r) => [r[0] - from, r[1] - from] as Range));
+	};
+	showText(false);
 	const note = p.note.trim();
 	if (note && !o.compact) main.createDiv({ cls: "oc-note", text: note });
 
@@ -147,7 +161,10 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	card.addEventListener("click", (e) => {
 		if ((e.target as HTMLElement).closest("button, a, input")) return;
 		if (o.onOpen) o.onOpen();
-		else card.toggleClass("is-open", !card.hasClass("is-open"));
+		else {
+			card.toggleClass("is-open", !card.hasClass("is-open"));
+			showText(card.hasClass("is-open"));
+		}
 	});
 	card.addEventListener("contextmenu", (e) => {
 		e.preventDefault();

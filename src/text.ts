@@ -161,13 +161,8 @@ export function plural(n: number, one: string, many = one + "s"): string {
 	return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }
 
-/**
- * Like clip, but when a long text has one of [words] only after the first [n] letters, the piece around that word is
- * kept instead of the start. So AI, reading short pieces, still sees "deceived" in a long quote when you search
- * "gullible". A word matches on its stem: "deceive" finds "deceived".
- */
-export function clipAround(text: string, n: number, words: string[]): string {
-	if (text.length <= n || !words.length) return clip(text, n);
+/** Where the first of these words (or a longer form of it) is in the text, or -1. A word matches on its stem. */
+export function firstWordAt(text: string, words: string[]): number {
 	const low = text.toLowerCase();
 	let at = -1;
 	for (const w of words) {
@@ -177,6 +172,29 @@ export function clipAround(text: string, n: number, words: string[]): string {
 		const m = new RegExp("\\b" + stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).exec(low);
 		if (m && (at < 0 || m.index < at)) at = m.index;
 	}
+	return at;
+}
+
+/**
+ * Where to start showing a long text so the part at "at" is in view: a little before it, at a space.
+ * 0 when that part is near the start already.
+ */
+export function startBefore(text: string, at: number, lead = 60): number {
+	if (at < lead + 40) return 0;
+	let from = at - lead;
+	const sp = text.indexOf(" ", from);
+	if (sp > 0 && sp < at) from = sp + 1;
+	return from;
+}
+
+/**
+ * Like clip, but when a long text has one of [words] only after the first [n] letters, the piece around that word is
+ * kept instead of the start. So AI, reading short pieces, still sees "deceived" in a long quote when you search
+ * "gullible". A word matches on its stem: "deceive" finds "deceived".
+ */
+export function clipAround(text: string, n: number, words: string[]): string {
+	if (text.length <= n || !words.length) return clip(text, n);
+	const at = firstWordAt(text, words);
 	if (at < 0 || at + 12 <= n) return clip(text, n);
 	// Start a little before the word, at a space, so the piece reads as words.
 	let from = Math.max(0, at - Math.floor(n / 3));
