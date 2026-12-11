@@ -10,6 +10,16 @@ import { holdFocus, listKeys, searchKeys, viewScope } from "./vim";
 
 export const PANEL_VIEW = "clips-panel";
 
+/** The name of the group of clips already used in the open note. */
+const USED = "Used in this note";
+
+interface GroupOptions {
+	/** The group a clip goes under. Default: its book or video. */
+	keyOf?: (c: Clip) => string;
+	/** More card options for a clip. */
+	card?: (c: Clip) => CardOptions;
+}
+
 export class PanelView extends ItemView {
 	private file: TFile | null = null;
 	private relater: Relater | null = null;
@@ -102,6 +112,8 @@ export class PanelView extends ItemView {
 		this.file = f;
 		this.picks = null;
 		this.showUsed = this.plugin.settings.panelUsed === "open";
+		if (this.showUsed) this.folded.delete(USED);
+		else this.folded.add(USED);
 		this.shown = 0;
 		this.soon(50);
 	}
@@ -224,9 +236,16 @@ export class PanelView extends ItemView {
 			const used = own.filter((c) => c.uses.length).length;
 			head.createDiv({ cls: "oc-panel-sub", text: `${plural(own.length, "clip")} · ${used} used` });
 			const sorted = [...own].sort((a, b) => store.place(a, f.path).line - store.place(b, f.path).line);
-			for (const c of sorted) {
-				clipCard(body, this.plugin, c, { compact: true, here: true, onOpen: () => void this.plugin.openPlace(c, store.place(c, f.path)) });
-			}
+			// In book order, under each chapter, as the Outline shows headings. Pages and times are not chapters:
+			// with those (or none), all of them sit under the note's name.
+			const where = (c: Clip) => store.place(c, f.path).where.trim();
+			const name = sorted[0].source || f.basename;
+			const chapters = new Set(sorted.map(where));
+			const byChapter = chapters.size > 1 && chapters.size <= sorted.length / 2 && ![...chapters].some((w) => /^(page|p\.)?\s*\d|^\d+:\d/i.test(w));
+			this.results(body, sorted.map((c) => ({ c })), {
+				keyOf: (c) => (byChapter && where(c) ? where(c) : name),
+				card: (c) => ({ onOpen: () => void this.plugin.openPlace(c, store.place(c, f.path)) }),
+			});
 			return;
 		}
 
@@ -263,25 +282,15 @@ export class PanelView extends ItemView {
 		head.createDiv({ cls: "oc-panel-title", text: "For this note" });
 		head.createDiv({ cls: "oc-panel-sub", text: f.basename });
 
-		if (usedHere.length && this.plugin.settings.panelUsed !== "hidden") {
-			const sec = body.createDiv({ cls: "oc-used-here" + (this.showUsed ? " is-open" : "") });
-			const h = sec.createEl("button", { cls: "oc-used-here-head", attr: { type: "button", "aria-expanded": String(this.showUsed) } });
-			setIcon(h.createSpan({ cls: "oc-group-chev" }), "chevron-right");
-			h.createSpan({ text: `Used in this note (${usedHere.length})` });
-			h.addEventListener("click", () => {
-				this.showUsed = !this.showUsed;
-				void this.draw();
-			});
-			if (this.showUsed) for (const c of usedHere) clipCard(sec, this.plugin, c, this.look());
-		}
+		// The clips you already put in this note: one group at the top, folded or open as set in Settings.
+		if (usedHere.length && this.plugin.settings.panelUsed !== "hidden") this.results(body, usedHere.map((c) => ({ c })), { keyOf: () => USED });
 
 		if (!order.length) {
 			body.createDiv({ cls: "oc-muted oc-pad", text: text.trim().split(/\s+/).length < 5 ? "Write a few lines, and clips that fit show here." : "No clips fit this note yet. Search above to find one." });
 		}
-		for (const r of order) {
-			const c = store.byId.get(r.id);
-			if (c) clipCard(body, this.plugin, c, this.look(r.why));
-		}
+		// Under each book or video, the best one first, as Obsidian's Search groups by note.
+		const why = new Map(order.map((r) => [r.id, r.why]));
+		this.results(body, order.map((r) => store.byId.get(r.id)).filter((c): c is Clip => !!c).map((c) => ({ c })), { card: (c) => this.look(why.get(c.id)) });
 		if (order.length < max) {
 			const more = body.createEl("button", { cls: "oc-link-btn oc-more", text: this.plugin.settings.panelMore === "all" ? `Show all ${max}` : `Show ${Math.min(this.step, max - order.length)} more`, attr: { type: "button" } });
 			more.addEventListener("click", () => {
@@ -307,13 +316,14 @@ export class PanelView extends ItemView {
 	 * Search results as Obsidian's Search pane shows them: under the name of each book or video, with an arrow to
 	 * fold it and a count, and its clips in a box below. In the order found: the best group first.
 	 */
-	private results(body: HTMLElement, list: { c: Clip; ranges?: CardOptions["ranges"] }[]) {
+	private results(body: HTMLElement, list: { c: Clip; ranges?: CardOptions["ranges"] }[], o: GroupOptions = {}) {
 		// Words a clip found by meaning or AI is shown around: the search, then AI's other words for it.
 		const query = this.searchEl.value.trim();
-		const focus = [...query.split(/\s+/), ...this.plugin.ai.knownWords(query)];
+		const focus = query ? [...query.split(/\s+/), ...this.plugin.ai.knownWords(query)] : undefined;
+		const keyOf = o.keyOf ?? ((c: Clip) => c.source || "—");
 		const groups = new Map<string, typeof list>();
 		for (const x of list) {
-			const key = x.c.source || "—";
+			const key = keyOf(x.c);
 			if (!groups.has(key)) groups.set(key, []);
 			groups.get(key)?.push(x);
 		}
@@ -335,7 +345,7 @@ export class PanelView extends ItemView {
 			});
 			const matches = group.createDiv({ cls: "search-result-file-matches" });
 			for (const x of items) {
-				const card = clipCard(matches, this.plugin, x.c, { ...this.look(), here: true, ranges: x.ranges, focus });
+				const card = clipCard(matches, this.plugin, x.c, { ...this.look(), here: true, ranges: x.ranges, focus, ...o.card?.(x.c) });
 				card.addClass("search-result-file-match");
 				// The matched words in Obsidian's own highlight.
 				card.querySelectorAll(".oc-hit").forEach((h) => h.addClass("search-result-file-matched-text"));

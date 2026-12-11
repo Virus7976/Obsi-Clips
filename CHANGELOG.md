@@ -1,5 +1,15 @@
 # What's new
 
+## 0.10.0 (11 Dec 2026)
+
+**Every side bar list is grouped like Obsidian's Search.**
+
+![Clips for this note, grouped by book](https://raw.githubusercontent.com/Virus7976/Obsi-Clips/main/docs/media/side-bar-note.png)
+
+- **For this note**: the clips that fit sit under their book or video, the best one first. **Used in this note** is a group of its own at the top, folded or open as set in Settings.
+- **Clips in this note** (a book's clip note): under each chapter, in book order. A note with no chapters shows them all under the book's name.
+- Fold a group with its arrow, or with `h`, `zM` and `zR` in Sidebar Jump. `}` and `{` jump from group to group.
+
 ## 0.9.9 (10 Dec 2026)
 
 **Folding a book in side bar search keeps your place.**
