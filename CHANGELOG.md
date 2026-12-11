@@ -1,5 +1,21 @@
 # What's new
 
+## 0.12.0 (11 Dec 2026)
+
+**The library fills the page with cards, like a Bases cards view.**
+
+![The library as cards](https://raw.githubusercontent.com/Virus7976/Obsi-Clips/main/docs/media/library-cards.png)
+
+- Clips fill the page in columns. Each card shows its source and how often you used it, each as a small grey name over its value, as Bases cards show properties. **Text only** stays one plain list.
+- Search results look the same, with the found words marked.
+- Filter is one menu, like Obsidian's own: type, colour, used, saved, your note, date, tags and sources.
+- The buttons on a card are plain icons, with no box.
+- In the quick clip search, the found words are bold, as in Obsidian's quick switcher.
+- In the side bar, `Enter` on a clip shows all of it. `Ctrl+Enter` puts it in your note.
+- On a phone, the library toolbar shows its buttons and the clip count.
+- Review is gone. The Spaced Writing plugin does this now.
+- For developers: `tools/tune` tests "Search deeper with AI" on your own clips with your own key, and finds the best settings.
+
 ## 0.11.0 (11 Dec 2026)
 
 **The library looks like Obsidian's own Bases view.**

@@ -44,7 +44,6 @@ export class ClipsSettingTab extends PluginSettingTab {
 				type: "group",
 				items: [
 					{ name: "Open the library", desc: "Every clip, with search, sort and filters.", action: () => this.plugin.openLibrary() },
-					{ name: "Review clips", desc: "A few clips you have not used yet. When today's are done, a few more.", action: () => this.plugin.openReview(true) },
 					{ name: "Tidy clips", desc: "Clips saved twice, near copies, clips with no tags, broken links.", action: () => this.plugin.openTidy() },
 					{ name: "What's new", desc: "What changed in each version.", action: () => void this.plugin.openWhatsNew() },
 				],
@@ -158,22 +157,6 @@ export class ClipsSettingTab extends PluginSettingTab {
 											});
 										}).open(),
 								},
-							},
-						],
-					},
-					{
-						type: "page",
-						name: "Review",
-						desc: "A few forgotten clips each day.",
-						displayValue: () => plural(s.reviewCount, "clip") + " a day",
-						items: [
-							{
-								type: "group",
-								items: [
-									slider("Clips a day", "How many clips review shows each day.", "reviewCount", 1, 20),
-									toggle("Remind me", "When Obsidian opens, a short note says how many clips are waiting.", "reviewNudge"),
-									toggle("Show in the status bar", "\"5 to review\" at the bottom of the window. Computers only.", "statusBar"),
-								],
 							},
 						],
 					},

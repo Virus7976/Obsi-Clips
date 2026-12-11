@@ -1,147 +1,11 @@
-// Review, Tidy, the quick clip search, and first-time setup.
+// Tidy, the quick clip search, and first-time setup.
 import { Modal, Notice, Platform, SuggestModal, setIcon, type App } from "obsidian";
 import type ClipsPlugin from "./main";
 import { nearCopies } from "./match";
-import { keepLater, KEEP_STEPS, runQuery, EMPTY_QUERY, type Clip, type Hit } from "./model";
+import { runQuery, EMPTY_QUERY, type Clip, type Hit } from "./model";
 import { parseClips } from "./parse";
-import { clipCard, FolderPicker, kindIcon, markText, NotePicker, usedLabel, when } from "./ui";
+import { clipCard, FolderPicker, kindIcon, markText, usedLabel } from "./ui";
 import { clip as cut, plural } from "./text";
-
-// ---------------------------------------------------------------------------
-// Review
-// ---------------------------------------------------------------------------
-
-/**
- * A few clips a day, the ones you have not used first. For each: put it in a note now, keep it for later
- * (it comes back in 7, 21, 60, then 180 days), star it, or archive it.
- */
-export class ReviewModal extends Modal {
-	private at = 0;
-	private ids: string[] = [];
-	private tally = { used: 0, kept: 0, archived: 0 };
-
-	constructor(private plugin: ClipsPlugin) {
-		super(plugin.app);
-	}
-
-	onOpen() {
-		this.modalEl.addClass("oc-modal", "oc-review-modal");
-		const d = this.plugin.daily();
-		this.ids = d.ids.filter((id) => this.plugin.store.byId.has(id) && !d.done.includes(id));
-		this.draw();
-		this.scope.register([], "ArrowRight", () => this.act("keep"));
-		this.scope.register([], "k", () => this.act("keep"));
-		this.scope.register([], "u", () => this.act("use"));
-		this.scope.register([], "s", () => this.act("star"));
-		this.scope.register([], "a", () => this.act("archive"));
-	}
-
-	private current(): Clip | undefined {
-		return this.plugin.store.byId.get(this.ids[this.at]);
-	}
-
-	private draw() {
-		const { contentEl } = this;
-		contentEl.empty();
-		const c = this.current();
-		if (!c) {
-			this.setTitle("Review");
-			this.done();
-			return;
-		}
-		this.setTitle(`Review · ${this.at + 1} of ${this.ids.length}`);
-		const dots = contentEl.createDiv({ cls: "oc-dots" });
-		this.ids.forEach((_, i) => dots.createSpan({ cls: "oc-dot" + (i < this.at ? " is-done" : i === this.at ? " is-now" : "") }));
-
-		const p = c.places[0];
-		const card = contentEl.createDiv({ cls: "oc-review-card" });
-		if (p.color) card.dataset.color = p.color;
-		card.createDiv({ cls: "oc-review-text", text: c.text });
-		if (p.note.trim()) card.createDiv({ cls: "oc-note", text: p.note.trim() });
-		const meta = card.createDiv({ cls: "oc-meta" });
-		const src = meta.createEl("button", { cls: "oc-src is-link", attr: { type: "button" } });
-		setIcon(src.createSpan({ cls: "oc-src-icon" }), kindIcon(c.kind));
-		src.createSpan({ text: c.source + (p.where ? " · " + p.where : "") });
-		src.addEventListener("click", () => {
-			this.close();
-			void this.plugin.openPlace(c);
-		});
-		meta.createSpan({ cls: "oc-used" + (c.uses.length ? " is-used" : ""), text: usedLabel(c) });
-		meta.createSpan({ cls: "oc-date", text: "Clipped " + when(c.clipped) });
-
-		const st = this.plugin.store.state(c.id);
-		const next = KEEP_STEPS[Math.min(st.step ?? 0, KEEP_STEPS.length - 1)];
-		const bar = contentEl.createDiv({ cls: "oc-review-actions" });
-		const btn = (label: string, hint: string, icon: string, act: string, cta = false) => {
-			const b = bar.createEl("button", { cls: "oc-review-btn" + (cta ? " mod-cta" : ""), attr: { type: "button" } });
-			setIcon(b.createSpan({ cls: "oc-review-ico" }), icon);
-			b.createSpan({ cls: "oc-review-label", text: label });
-			if (hint && !Platform.isMobile) b.createSpan({ cls: "oc-review-key", text: hint });
-			b.addEventListener("click", () => this.act(act));
-		};
-		btn("Put in a note", "U", "corner-down-left", "use", true);
-		btn(`Keep · back in ${next} days`, "K", "clock", "keep");
-		btn(st.star ? "Starred" : "Star", "S", "star", "star");
-		btn("Archive", "A", "archive", "archive");
-	}
-
-	private act(what: string) {
-		const c = this.current();
-		if (!c) return;
-		const store = this.plugin.store;
-		const st = store.state(c.id);
-		if (what === "star") {
-			store.setState(c.id, { ...st, star: st.star ? undefined : 1 });
-			this.draw();
-			return;
-		}
-		if (what === "use") {
-			new NotePicker(this.app, (f) => {
-				void this.plugin.putInFile(c, f).then((ok) => {
-					if (!ok) return;
-					store.setState(c.id, { ...store.state(c.id), seen: Date.now() });
-					this.tally.used++;
-					this.next(c.id);
-				});
-			}).open();
-			return;
-		}
-		if (what === "keep") {
-			store.setState(c.id, keepLater(st));
-			this.tally.kept++;
-		} else if (what === "archive") {
-			store.setState(c.id, { ...st, arch: 1, seen: Date.now() });
-			this.tally.archived++;
-		}
-		this.next(c.id);
-	}
-
-	private next(id: string) {
-		this.plugin.markReviewed(id);
-		this.at++;
-		this.draw();
-	}
-
-	private done() {
-		const { contentEl } = this;
-		const box = contentEl.createDiv({ cls: "oc-empty" });
-		setIcon(box.createDiv({ cls: "oc-empty-icon" }), "check-circle");
-		box.createDiv({ cls: "oc-empty-title", text: "All done for today" });
-		const t = this.tally;
-		const parts = [t.used && `${t.used} put in notes`, t.kept && `${t.kept} kept for later`, t.archived && `${t.archived} archived`].filter(Boolean);
-		box.createDiv({ cls: "oc-empty-text", text: parts.length ? parts.join(", ") + "." : "New clips come tomorrow." });
-		const row = box.createDiv({ cls: "modal-button-container" });
-		row.createEl("button", { text: "Open the library", cls: "mod-cta" }).addEventListener("click", () => {
-			this.close();
-			this.plugin.openLibrary({ use: "unused" });
-		});
-		row.createEl("button", { text: "Close" }).addEventListener("click", () => this.close());
-	}
-
-	onClose() {
-		this.contentEl.empty();
-	}
-}
 
 // ---------------------------------------------------------------------------
 // Quick search: put a clip in
@@ -227,6 +91,8 @@ export class ClipSuggest extends SuggestModal<Hit> {
 		const c = h.clip;
 		if (c.places[0].color) el.dataset.color = c.places[0].color;
 		markText(el.createDiv({ cls: "oc-sugg-text" }), cut(c.text, 240), h.ranges.filter((r) => r[1] <= Math.min(240, c.text.length)));
+		// Matched letters in bold, as Obsidian's quick switcher shows them.
+		el.querySelectorAll(".oc-hit").forEach((m) => m.addClass("suggestion-highlight"));
 		const meta = el.createDiv({ cls: "oc-meta" });
 		const src = meta.createSpan({ cls: "oc-src" });
 		setIcon(src.createSpan({ cls: "oc-src-icon" }), kindIcon(c.kind));

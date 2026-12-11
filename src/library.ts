@@ -1,5 +1,5 @@
 // The clip library: every clip, with search, sort (and reverse), filters, groups and select-many.
-import { ItemView, Menu, Modal, Notice, Platform, setIcon, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Menu, Notice, Platform, setIcon, type WorkspaceLeaf } from "obsidian";
 import type ClipsPlugin from "./main";
 import { COLORS, GROUPS, KINDS, SORTS, filterCount, groupHits, runQuery, splitSearch, type Clip, type Hit, type Query } from "./model";
 import { aiFind, clipCard, iconButton, kindName, ListPicker, TagsModal } from "./ui";
@@ -17,7 +17,6 @@ export class LibraryView extends ItemView {
 	private chipsEl!: HTMLElement;
 	private countEl!: HTMLElement;
 	private totalBtn!: ToolButton;
-	private reviewBtn!: ToolButton;
 	private sortBtn!: ToolButton;
 	private filterBtn!: ToolButton;
 	private groupBtn!: ToolButton;
@@ -74,12 +73,11 @@ export class LibraryView extends ItemView {
 		// The top, as Obsidian's Bases view has it: one slim toolbar, then a search row.
 		const head = root.createDiv({ cls: "bases-header oc-lib-head" });
 		const bar = head.createDiv({ cls: "bases-toolbar oc-lib-bar" });
-		this.totalBtn = toolButton(bar, "oc-lib-total bases-toolbar-result-count", "quote", "Clips", (e) => this.totalMenu(e));
-		this.reviewBtn = toolButton(bar, "oc-lib-review", "calendar-check", "Review", () => this.plugin.openReview());
+		this.totalBtn = toolButton(bar, "oc-lib-total", "quote", "Clips", (e) => this.totalMenu(e));
 		bar.createDiv({ cls: "oc-spacer" });
-		this.sortBtn = toolButton(bar, "bases-toolbar-sort-menu", "arrow-up-down", "Sort", (e) => this.sortMenu(e));
-		this.groupBtn = toolButton(bar, "bases-toolbar-group-menu", "stretch-horizontal", "Group", (e) => this.groupMenu(e));
-		this.filterBtn = toolButton(bar, "bases-toolbar-filter-menu", "list-filter", "Filter", () => new FilterModal(this.plugin, this.q, (q) => this.setQuery(q)).open());
+		this.sortBtn = toolButton(bar, "oc-lib-sort", "arrow-up-down", "Sort", (e) => this.sortMenu(e));
+		this.groupBtn = toolButton(bar, "oc-lib-group", "stretch-horizontal", "Group", (e) => this.groupMenu(e));
+		this.filterBtn = toolButton(bar, "oc-lib-filter", "list-filter", "Filter", (e) => this.filterMenu(e));
 		const more = bar.createDiv({ cls: "bases-toolbar-item" });
 		iconButton(more, "more-vertical", "More", (e) => this.moreMenu(e), "clickable-icon");
 
@@ -240,9 +238,6 @@ export class LibraryView extends ItemView {
 		const thisWeek = all.filter((c) => c.uses.some((u) => u.since >= week)).length;
 		this.totalBtn.label.setText(!store.ready ? (store.needsFolders ? "Clips" : "Reading your clips…") : `${plural(all.length, "clip")} · ${used.toLocaleString()} used${store.scanning ? " · counting…" : ""}`);
 		this.stats = { all: all.length, used, thisWeek };
-		const due = store.ready ? this.plugin.reviewLeft() : 0;
-		this.reviewBtn.el.toggleClass("is-hidden", !due);
-		this.reviewBtn.badge(due);
 
 		const sort = SORTS.find((s) => s.id === this.q.sort) ?? SORTS[1];
 		const searching = !!splitSearch(this.q.text).words;
@@ -269,6 +264,95 @@ export class LibraryView extends ItemView {
 		m.addItem((i) => i.setTitle(`Used (${used.toLocaleString()}, ${all ? Math.round((used / all) * 100) : 0}%)`).setIcon("check").onClick(() => this.setQuery({ use: "used", sort: "lastUsed", reverse: false })));
 		m.addItem((i) => i.setTitle(`Not used yet (${(all - used).toLocaleString()})`).setIcon("circle-dashed").onClick(() => this.setQuery({ use: "unused" })));
 		if (thisWeek) m.addItem((i) => i.setTitle(`Used this week (${thisWeek})`).setIcon("calendar").onClick(() => this.setQuery({ use: "used", sort: "lastUsed", reverse: false })));
+		m.showAtMouseEvent(e);
+	}
+
+	/**
+	 * Filter, as an Obsidian menu under the button. Each choice applies at once; a tick shows what is on.
+	 * Tags and sources open a quick switcher to search them.
+	 */
+	private filterMenu(e: MouseEvent) {
+		const q = this.q;
+		const store = this.plugin.store;
+		const live = store.clips.filter((c) => !store.state(c.id).arch);
+		const m = new Menu();
+		const apply = () => {
+			this.saveQuery();
+			this.refresh(true);
+		};
+		const label = (text: string) => m.addItem((i) => i.setTitle(text).setIsLabel(true));
+		const pick = (title: string, on: boolean, flip: () => void, n?: number) =>
+			m.addItem((i) =>
+				i
+					.setTitle(n === undefined ? title : `${title} (${n})`)
+					.setChecked(on)
+					.onClick(() => {
+						flip();
+						apply();
+					}),
+			);
+		const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+
+		const kindCounts = new Map<string, number>();
+		for (const c of live) kindCounts.set(c.kind, (kindCounts.get(c.kind) ?? 0) + 1);
+		label("Type");
+		for (const k of KINDS) {
+			const n = kindCounts.get(k.id) ?? 0;
+			if (n || q.kinds.includes(k.id)) pick(k.name, q.kinds.includes(k.id), () => (q.kinds = toggle(q.kinds, k.id)), n);
+		}
+		const colorCounts = new Map<string, number>();
+		for (const c of live) for (const col of new Set(c.places.map((p) => p.color).filter(Boolean))) colorCounts.set(col, (colorCounts.get(col) ?? 0) + 1);
+		if (colorCounts.size || q.colors.length) {
+			m.addSeparator();
+			label("Colour");
+			for (const col of COLORS) {
+				const n = colorCounts.get(col) ?? 0;
+				if (n || q.colors.includes(col)) pick(col[0].toUpperCase() + col.slice(1), q.colors.includes(col), () => (q.colors = toggle(q.colors, col)), n);
+			}
+		}
+		const one = <T extends string>(title: string, value: T, options: [T, string][], set: (v: T) => void) => {
+			m.addSeparator();
+			label(title);
+			for (const [v, name] of options) if (v !== options[0][0]) pick(name, value === v, () => set(value === v ? options[0][0] : v));
+		};
+		one("Used", q.use, [["any", "Any"], ["unused", "Not used yet"], ["used", "Used"], ["often", "Used 3+ times"]], (v) => (q.use = v));
+		one("Saved", q.saved, [["any", "Any"], ["starred", "Starred"], ["archived", "Archived"]], (v) => (q.saved = v));
+		one("My note", q.noted, [["any", "Any"], ["yes", "Has my note"], ["no", "No note"]], (v) => (q.noted = v));
+		one("Clipped", q.since, [["any", "Any time"], ["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]], (v) => (q.since = v));
+
+		m.addSeparator();
+		label("Tags (all must match)");
+		for (const t of q.tags) pick("#" + t, true, () => (q.tags = q.tags.filter((x) => x !== t)));
+		m.addItem((i) =>
+			i
+				.setTitle("Add tag…")
+				.setIcon("hash")
+				.onClick(() => {
+					const items = store.allTags().filter((t) => !q.tags.includes(t.tag)).map((t) => ({ label: "#" + t.tag, hint: String(t.count), value: t.tag }));
+					new ListPicker(this.app, items, (v) => {
+						q.tags.push(v);
+						apply();
+					}, "Pick a tag").open();
+				}),
+		);
+		label("Sources (any of them)");
+		for (const src of q.sources) pick(store.titleOf(src), true, () => (q.sources = q.sources.filter((x) => x !== src)));
+		m.addItem((i) =>
+			i
+				.setTitle("Add source…")
+				.setIcon("book-open")
+				.onClick(() => {
+					const items = store.allSources().filter((x) => !q.sources.includes(x.path)).map((x) => ({ label: x.title, hint: String(x.count), value: x.path }));
+					new ListPicker(this.app, items, (v) => {
+						q.sources.push(v);
+						apply();
+					}, "Pick a source").open();
+				}),
+		);
+		if (filterCount(q)) {
+			m.addSeparator();
+			m.addItem((i) => i.setTitle("Clear filters").setIcon("x").onClick(() => this.setQuery(clearFilters())));
+		}
 		m.showAtMouseEvent(e);
 	}
 
@@ -326,6 +410,8 @@ export class LibraryView extends ItemView {
 		const list = this.listEl;
 		this.observer?.disconnect();
 		list.empty();
+		// Cards fill the width in columns, as a Bases cards view; "Text only" stays one list of rows.
+		list.toggleClass("is-grid", this.plugin.settings.libraryLook !== "text");
 		this.shown = 0;
 		const store = this.plugin.store;
 		const total = this.hits.length;
@@ -454,6 +540,7 @@ export class LibraryView extends ItemView {
 		const look = this.plugin.settings.libraryLook;
 		clipCard(parent, this.plugin, h.clip, {
 			compact: look === "compact",
+			props: look !== "text",
 			quiet: look === "text",
 			textOnly: look === "text",
 			ranges: h.ranges,
@@ -579,7 +666,6 @@ export class LibraryView extends ItemView {
 	private moreMenu(e: MouseEvent) {
 		const m = new Menu();
 		m.addItem((i) => i.setTitle(this.selecting ? "Stop selecting" : "Select clips").setIcon("check-square").onClick(() => this.toggleSelect()));
-		m.addItem((i) => i.setTitle("Review clips").setIcon("calendar-check").onClick(() => this.plugin.openReview(true)));
 		m.addItem((i) => i.setTitle("Tidy clips").setIcon("wand").onClick(() => this.plugin.openTidy()));
 		m.addSeparator();
 		m.addItem((i) => i.setTitle("Count uses again").setIcon("refresh-cw").onClick(() => void this.plugin.store.rebuild()));
@@ -644,116 +730,6 @@ function clearFilters(): Partial<Query> {
 // Filters
 // ---------------------------------------------------------------------------
 
-/** All filters on one sheet. Changes show at once; the button says how many clips match. */
-export class FilterModal extends Modal {
-	private q: Query;
-
-	constructor(
-		private plugin: ClipsPlugin,
-		q: Query,
-		private apply: (q: Query) => void,
-	) {
-		super(plugin.app);
-		this.q = { ...q, kinds: [...q.kinds], colors: [...q.colors], tags: [...q.tags], sources: [...q.sources] };
-	}
-
-	onOpen() {
-		this.modalEl.addClass("oc-modal", "oc-filter-modal");
-		this.setTitle("Filter clips");
-		this.draw();
-	}
-
-	private draw() {
-		const { contentEl } = this;
-		contentEl.empty();
-		const q = this.q;
-		const store = this.plugin.store;
-		const section = (title: string) => {
-			const s = contentEl.createDiv({ cls: "oc-f-section" });
-			s.createDiv({ cls: "oc-f-title", text: title });
-			return s.createDiv({ cls: "oc-f-row" });
-		};
-		const toggleChip = (row: HTMLElement, label: string, on: boolean, flip: () => void, count?: number, cls = "") => {
-			const b = row.createEl("button", { cls: "oc-fchip " + cls + (on ? " is-on" : ""), attr: { type: "button", "aria-pressed": String(on) } });
-			b.createSpan({ text: label });
-			if (count !== undefined) b.createSpan({ cls: "oc-fchip-n", text: String(count) });
-			b.addEventListener("click", () => {
-				flip();
-				this.draw();
-			});
-		};
-		const segment = <T extends string>(title: string, value: T, options: [T, string][], set: (v: T) => void) => {
-			const row = section(title);
-			row.addClass("oc-seg");
-			for (const [v, label] of options) toggleChip(row, label, value === v, () => set(v));
-		};
-
-		const live = store.clips.filter((c) => !store.state(c.id).arch);
-		const kindCounts = new Map<string, number>();
-		for (const c of live) kindCounts.set(c.kind, (kindCounts.get(c.kind) ?? 0) + 1);
-		const kinds = section("Type");
-		for (const k of KINDS) {
-			const n = kindCounts.get(k.id) ?? 0;
-			if (!n && !q.kinds.includes(k.id)) continue;
-			toggleChip(kinds, k.name, q.kinds.includes(k.id), () => (q.kinds = q.kinds.includes(k.id) ? q.kinds.filter((x) => x !== k.id) : [...q.kinds, k.id]), n);
-		}
-
-		const colorCounts = new Map<string, number>();
-		for (const c of live) for (const col of new Set(c.places.map((p) => p.color).filter(Boolean))) colorCounts.set(col, (colorCounts.get(col) ?? 0) + 1);
-		if (colorCounts.size || q.colors.length) {
-			const colors = section("Colour");
-			for (const col of COLORS) {
-				const n = colorCounts.get(col) ?? 0;
-				if (!n && !q.colors.includes(col)) continue;
-				toggleChip(colors, col[0].toUpperCase() + col.slice(1), q.colors.includes(col), () => (q.colors = q.colors.includes(col) ? q.colors.filter((x) => x !== col) : [...q.colors, col]), n, "oc-color-chip oc-c-" + col);
-			}
-		}
-
-		segment("Used", q.use, [["any", "Any"], ["unused", "Not used yet"], ["used", "Used"], ["often", "3+ times"]], (v) => (q.use = v));
-		segment("Saved", q.saved, [["any", "Any"], ["starred", "Starred"], ["archived", "Archived"]], (v) => (q.saved = v));
-		segment("My note", q.noted, [["any", "Any"], ["yes", "Has my note"], ["no", "No note"]], (v) => (q.noted = v));
-		segment("Clipped", q.since, [["any", "Any time"], ["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["365", "A year"]], (v) => (q.since = v));
-
-		const tagRow = section("Tags (all must match)");
-		for (const t of q.tags) toggleChip(tagRow, "#" + t, true, () => (q.tags = q.tags.filter((x) => x !== t)));
-		const addTag = tagRow.createEl("button", { cls: "oc-fchip oc-add", text: "Add tag…", attr: { type: "button" } });
-		addTag.addEventListener("click", () => {
-			const items = store.allTags().filter((t) => !q.tags.includes(t.tag)).map((t) => ({ label: "#" + t.tag, hint: String(t.count), value: t.tag }));
-			new ListPicker(this.app, items, (v) => {
-				q.tags.push(v);
-				this.draw();
-			}, "Pick a tag").open();
-		});
-
-		const srcRow = section("Sources (any of them)");
-		for (const s of q.sources) toggleChip(srcRow, store.titleOf(s), true, () => (q.sources = q.sources.filter((x) => x !== s)));
-		const addSrc = srcRow.createEl("button", { cls: "oc-fchip oc-add", text: "Add source…", attr: { type: "button" } });
-		addSrc.addEventListener("click", () => {
-			const items = store.allSources().filter((s) => !q.sources.includes(s.path)).map((s) => ({ label: s.title, hint: String(s.count), value: s.path }));
-			new ListPicker(this.app, items, (v) => {
-				q.sources.push(v);
-				this.draw();
-			}, "Pick a source").open();
-		});
-
-		const n = runQuery(store.clips, this.plugin.data.clips, q).length;
-		const bar = contentEl.createDiv({ cls: "modal-button-container oc-f-foot" });
-		const reset = bar.createEl("button", { text: "Reset" });
-		reset.disabled = filterCount(q) === 0;
-		reset.addEventListener("click", () => {
-			Object.assign(q, clearFilters());
-			this.draw();
-		});
-		bar.createEl("button", { text: `Show ${plural(n, "clip")}`, cls: "mod-cta" }).addEventListener("click", () => {
-			this.apply(q);
-			this.close();
-		});
-	}
-
-	onClose() {
-		this.contentEl.empty();
-	}
-}
 
 /** Matches that fit every word of the search well, not only loosely. */
 function strongHits(hits: Hit[], words: string): Hit[] {

@@ -70,7 +70,6 @@
 .oc-lib-bar .oc-lib-total .text-button-icon { display: none; }
 .oc-lib-bar .toolbar-badge:not(.is-hidden) { display: inline; }
 .oc-lib-bar .toolbar-badge { font-size: var(--font-ui-smaller); color: var(--text-muted); padding: 0 2px 0 0; }
-.oc-lib-bar .oc-lib-review .toolbar-badge { color: var(--text-accent); font-weight: var(--font-semibold); }
 .oc-lib-search {
 	flex: none;
 	padding: 6px 8px;
@@ -92,9 +91,9 @@
 	pointer-events: none;
 }
 @media (max-width: 520px) {
-	.oc-lib-bar .bases-toolbar-sort-menu .text-button-label,
-	.oc-lib-bar .bases-toolbar-group-menu .text-button-label,
-	.oc-lib-bar .bases-toolbar-filter-menu .text-button-label { display: none; }
+	.oc-lib-bar .oc-lib-sort .text-button-label,
+	.oc-lib-bar .oc-lib-group .text-button-label,
+	.oc-lib-bar .oc-lib-filter .text-button-label { display: none; }
 }
 
 
@@ -499,9 +498,6 @@ button.oc-used.is-used:hover { text-decoration: underline; }
 
 .oc-modal .modal-content { display: flex; flex-direction: column; gap: var(--size-4-3); }
 .oc-filter-modal { width: min(560px, 100vw); }
-.oc-f-section { display: flex; flex-direction: column; gap: 6px; }
-.oc-f-title { font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
-.oc-f-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .oc-fchip {
 	display: inline-flex;
 	align-items: center;
@@ -583,68 +579,18 @@ button.oc-used.is-used:hover { text-decoration: underline; }
 .oc-ideas { display: flex; flex-direction: column; gap: 6px; }
 .oc-ideas-label { font-size: var(--font-ui-smaller); color: var(--text-muted); font-weight: var(--font-semibold); }
 
-/* Review */
-.oc-review-modal { width: min(620px, 100vw); }
-.oc-dots { display: flex; gap: 6px; justify-content: center; }
-.oc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--background-modifier-border); }
-.oc-dot.is-done { background: var(--interactive-accent); opacity: 0.45; }
-.oc-dot.is-now { background: var(--interactive-accent); }
-.oc-review-card {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	gap: var(--size-4-3);
-	padding: var(--size-4-6) var(--size-4-6) var(--size-4-4) calc(var(--size-4-6) + 4px);
-	border-radius: var(--radius-l);
-	background: var(--background-secondary);
-	overflow: hidden;
-}
-.oc-review-card::before {
-	content: "";
-	position: absolute;
-	left: 0;
-	top: 0;
-	bottom: 0;
-	width: 4px;
-	background: rgba(var(--oc-c, var(--mono-rgb-100)), 0.85);
-}
-.oc-review-card:not([data-color])::before { background: var(--background-modifier-border-hover); }
-.oc-review-text {
-	font-family: var(--font-text);
-	font-size: calc(var(--font-text-size) * 1.12);
-	line-height: 1.6;
-	white-space: pre-wrap;
-	max-height: 50vh;
-	overflow-y: auto;
-}
-.oc-review-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--size-4-2); }
-.oc-review-btn {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	height: 44px;
-	padding: 0 14px;
-	justify-content: flex-start;
-}
-.oc-review-ico { display: flex; }
-.oc-review-ico svg { width: 16px; height: 16px; }
-.oc-review-label { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.oc-review-key { font-size: var(--font-ui-smaller); opacity: 0.6; border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; }
-@media (max-width: 480px) { .oc-review-actions { grid-template-columns: 1fr; } }
-
 /* Quick search */
-.oc-sugg { display: flex; flex-direction: column; gap: 4px; padding-left: 16px !important; position: relative; }
-.oc-sugg::before {
+.oc-sugg { display: flex; flex-direction: column; gap: 4px; }
+.oc-sugg[data-color] .oc-meta::before {
 	content: "";
-	position: absolute;
-	left: 5px;
-	top: 8px;
-	bottom: 8px;
-	width: 3px;
-	border-radius: 2px;
-	background: rgba(var(--oc-c), 0.85);
+	flex: none;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: rgb(var(--oc-c));
+	align-self: center;
 }
-.oc-sugg:not([data-color])::before { background: var(--background-modifier-border); }
+.oc-sugg .oc-hit.suggestion-highlight { background: none; color: inherit; padding: 0; border-radius: 0; font-weight: var(--font-bold); }
 .oc-sugg-text { line-height: 1.45; white-space: normal; }
 .oc-pick-row { display: flex; justify-content: space-between; gap: 12px; }
 .oc-pick-hint { color: var(--text-faint); font-size: var(--font-ui-smaller); }
@@ -726,7 +672,6 @@ button.oc-link-btn {
 .oc-badge-inline.is-reading { margin: 4px 0 0; }
 
 /* Status bar */
-.oc-status { cursor: var(--cursor); }
 
 /* What's new */
 .oc-whats-new .oc-wn-page { max-width: 720px; margin: 0 auto; padding: var(--size-4-6) var(--size-4-4) var(--size-4-12); }
@@ -960,7 +905,7 @@ a.oc-ai-keylink.is-hidden { display: none; }
 .oc-library .oc-card:not(.is-quiet):hover { box-shadow: 0 0 0 1px var(--background-modifier-border-hover); }
 .oc-library .oc-card:not(.is-quiet):focus-visible { box-shadow: 0 0 0 2px var(--interactive-accent); }
 .oc-library .oc-card::before { display: none; }
-.oc-library .oc-card[data-color] .oc-meta::before {
+.oc-library .oc-card[data-color] .oc-meta > .oc-src::before {
 	content: "";
 	flex: none;
 	width: 6px;
@@ -970,3 +915,95 @@ a.oc-ai-keylink.is-hidden { display: none; }
 	align-self: center;
 }
 .oc-library .oc-divider { text-transform: none; letter-spacing: 0; font-size: var(--font-ui-small); color: var(--text-muted); font-weight: var(--font-normal); }
+
+/* Library card buttons: plain Obsidian icons on the card, no box around them, as the copy button on a code block. */
+.oc-library .oc-card:not(.is-quiet) .oc-actions {
+	background: var(--background-secondary);
+	box-shadow: none;
+	border-radius: var(--radius-s);
+	gap: 2px;
+}
+.oc-library .oc-card:not(.is-quiet) .oc-actions .oc-icon-btn {
+	width: 26px;
+	height: 26px;
+	color: var(--icon-color);
+	border-radius: var(--clickable-icon-radius);
+}
+.oc-library .oc-card:not(.is-quiet) .oc-actions .oc-icon-btn:hover { color: var(--icon-color-hover); background: var(--background-modifier-hover); }
+.oc-library .oc-card:not(.is-quiet) .oc-actions .oc-icon-btn svg { width: var(--icon-s); height: var(--icon-s); }
+.oc-library .oc-card:not(.is-quiet) .oc-actions .oc-put { color: var(--text-accent); }
+.is-mobile.oc-library .oc-card:not(.is-quiet) .oc-actions { background: none; }
+.is-mobile.oc-library .oc-card:not(.is-quiet) .oc-actions .oc-icon-btn { width: 44px; height: 44px; }
+
+/* Phone: Obsidian shows toolbar buttons as icons only; the clip count stays as words. Buttons big enough for a finger. */
+.is-mobile .oc-lib-bar .oc-lib-total .text-button-label { display: inline; }
+.is-mobile .oc-lib-bar .text-icon-button { min-width: 44px; height: 44px; justify-content: center; }
+.is-mobile .oc-lib-head { height: 48px; }
+
+/* The library uses the whole width, as a Bases cards view: cards in as many columns as fit, 12px from the edges. */
+.oc-library .oc-list {
+	max-width: none;
+	padding: 12px 12px var(--size-4-12);
+}
+.oc-library .oc-chips { max-width: none; padding: 8px 12px 0; }
+.oc-library .oc-list.is-grid,
+.oc-library .oc-list.is-grid .oc-group-body {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+	grid-auto-rows: max-content;
+	align-items: stretch;
+	align-content: start;
+	gap: 8px;
+}
+.oc-library .oc-list.is-grid > :not(.oc-card),
+.oc-library .oc-list.is-grid .oc-group { grid-column: 1 / -1; }
+.oc-library .oc-list.is-grid .oc-group { display: block; }
+.oc-library .oc-list.is-grid .oc-text { font-size: var(--font-ui-medium); line-height: 1.5; }
+/* Text only: one list of rows, kept to a width that reads well. */
+.oc-library .oc-list:not(.is-grid) { max-width: 860px; margin: 0; }
+
+.oc-library .oc-card .oc-meta > .oc-src { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.oc-library .oc-card .oc-meta > .oc-src > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A clip card as a Bases card, measured from one: 8px inside, the text first, then each detail as a property
+   (its name 12px grey, its value 15px under it). Cards in a row are the same height. */
+.oc-library .oc-list.is-grid .oc-card:not(.is-quiet) { padding: 8px 10px 10px; }
+.oc-library .oc-list.is-grid .oc-card-main { gap: 10px; }
+.oc-library .oc-list.is-grid .oc-text { font-weight: var(--font-medium); -webkit-line-clamp: 5; }
+.oc-library .oc-card.is-open .oc-text { -webkit-line-clamp: unset; }
+.oc-prop { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.oc-prop .oc-prop-label { font-size: var(--font-ui-smaller); color: var(--text-muted); line-height: 1.3; }
+.oc-prop .oc-prop-line {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	font-size: var(--font-ui-medium);
+	line-height: 1.3;
+	color: var(--text-normal);
+	white-space: nowrap;
+	overflow: hidden;
+}
+.oc-prop .oc-src-name { overflow: hidden; text-overflow: ellipsis; }
+.oc-prop .oc-src-icon { display: flex; color: var(--text-muted); flex: none; }
+.oc-prop .oc-src-icon svg { width: var(--icon-xs); height: var(--icon-xs); }
+.oc-library .oc-card[data-color] .oc-prop-src .oc-prop-line::before {
+	content: "";
+	flex: none;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: rgb(var(--oc-c));
+}
+.oc-prop-note .oc-prop-line {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	white-space: normal;
+	color: var(--text-muted);
+}
+.oc-card.is-open .oc-prop-note .oc-prop-line { -webkit-line-clamp: unset; }
+.oc-prop-tags .oc-prop-line { flex-wrap: wrap; white-space: normal; gap: 4px; overflow: visible; }
+.oc-prop button.oc-used { background: none; box-shadow: none; border: none; padding: 0; height: auto; font: inherit; color: var(--text-normal); cursor: var(--cursor); }
+.oc-prop button.oc-used.is-used { color: var(--text-accent); }
+.oc-prop .oc-dupes { color: var(--text-muted); }

@@ -62,6 +62,8 @@ export function iconButton(parent: HTMLElement, icon: string, label: string, onC
 
 export interface CardOptions {
 	ranges?: Range[];
+	/** Details as a Bases card shows its properties: a small grey name, and the value under it. */
+	props?: boolean;
 	/** Short card for the side bar. */
 	compact?: boolean;
 	/** The calm side bar card: two lines of text and one small source line, actions on hover. */
@@ -79,6 +81,8 @@ export interface CardOptions {
 	here?: boolean;
 	/** Clicking the card does this instead of opening it. */
 	onOpen?: () => void;
+	/** Enter opens the whole clip, as in the side bar; Ctrl+Enter puts it in the note. */
+	enterOpens?: boolean;
 	selected?: boolean;
 	onSelect?: (on: boolean) => void;
 }
@@ -117,9 +121,40 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	};
 	showText(false);
 	const note = p.note.trim();
-	if (note && !o.compact) main.createDiv({ cls: "oc-note", text: note });
+	if (o.props) {
+		// As a Bases card: each detail is a property, its name in small grey letters over its value.
+		const prop = (name: string, cls = "") => {
+			const el = main.createDiv({ cls: "oc-prop " + cls });
+			el.createDiv({ cls: "oc-prop-label", text: name });
+			return el.createDiv({ cls: "oc-prop-line" });
+		};
+		if (note && !o.compact) prop("my note", "oc-prop-note").setText(note);
+		const src = prop(c.kind === "video" ? "video" : c.kind === "article" ? "article" : "source", "oc-prop-src");
+		setIcon(src.createSpan({ cls: "oc-src-icon" }), kindIcon(c.kind));
+		src.createSpan({ cls: "oc-src-name", text: c.source + (p.where ? " · " + p.where : "") });
+		const usedLine = prop("used");
+		const usedBtn = usedLine.createEl("button", { cls: "oc-used" + (c.uses.length ? " is-used" : ""), text: c.uses.length ? `${c.uses.length}×` : "Not yet", attr: { type: "button" } });
+		usedBtn.addEventListener("click", (e) => {
+			e.stopPropagation();
+			if (c.uses.length) new UsesModal(plugin, c).open();
+		});
+		if (c.places.length > 1) usedLine.createSpan({ cls: "oc-dupes", text: `in ${c.places.length} notes` });
+		if (st.star) setIcon(usedLine.createSpan({ cls: "oc-star-mark", attr: { "aria-label": "Starred" } }), "star");
+		if (c.tags.length && !o.compact) {
+			const tags = prop("tags", "oc-prop-tags");
+			for (const t of c.tags.slice(0, 8)) {
+				const chip = tags.createEl("button", { cls: "oc-tag", text: "#" + t, attr: { type: "button" } });
+				chip.addEventListener("click", (e) => {
+					e.stopPropagation();
+					plugin.openLibrary({ text: "#" + t });
+				});
+			}
+		}
+		card.title = "Clipped " + new Date(c.clipped).toLocaleDateString();
+	}
+	if (note && !o.compact && !o.props) main.createDiv({ cls: "oc-note", text: note });
 
-	const meta = main.createDiv({ cls: "oc-meta" });
+	const meta = o.props ? createDiv() : main.createDiv({ cls: "oc-meta" });
 	if (!o.here) {
 		const src = meta.createSpan({ cls: "oc-src" });
 		setIcon(src.createSpan({ cls: "oc-src-icon" }), kindIcon(c.kind));
@@ -138,8 +173,8 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	if (c.places.length > 1 && !o.quiet) meta.createSpan({ cls: "oc-dupes", text: `In ${c.places.length} notes` });
 	if (st.star && !o.quiet) setIcon(meta.createSpan({ cls: "oc-star-mark", attr: { "aria-label": "Starred" } }), "star");
 
-	if (o.quiet) {
-		// Nothing more: the calm card keeps to its text and source.
+	if (o.quiet || o.props) {
+		// Nothing more: the calm card keeps to its text and source; a Bases card has its details already.
 	} else if (o.why?.length) main.createDiv({ cls: "oc-why", text: "Matches " + o.why.join(", ") });
 	else if (c.tags.length && !o.compact) {
 		const tags = main.createDiv({ cls: "oc-tags" });
@@ -171,7 +206,20 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 		clipMenu(plugin, c, e);
 	});
 	card.addEventListener("keydown", (e) => {
-		if (e.target !== card || e.ctrlKey || e.metaKey || e.altKey || menuOpenOrJustShut()) return;
+		if (e.target !== card || e.altKey || menuOpenOrJustShut()) return;
+		const ctrl = e.ctrlKey || e.metaKey;
+		if (o.enterOpens && e.key === "Enter" && !ctrl && !e.shiftKey) {
+			e.preventDefault();
+			card.toggleClass("is-open", !card.hasClass("is-open"));
+			showText(card.hasClass("is-open"));
+			return;
+		}
+		if (e.key === "Enter" && ctrl && o.enterOpens) {
+			e.preventDefault();
+			void plugin.putClip(c);
+			return;
+		}
+		if (ctrl) return;
 		if (e.key === "Enter") {
 			e.preventDefault();
 			void plugin.putClip(c, e.shiftKey ? "embed" : undefined);

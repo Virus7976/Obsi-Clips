@@ -66,9 +66,6 @@ export interface Settings {
 	/** "Used 3×" after each clip in your clip notes. */
 	badges: boolean;
 
-	reviewCount: number;
-	reviewNudge: boolean;
-	statusBar: boolean;
 
 	panelCount: number;
 	/** How many clips the side bar shows at first, and adds with Show more. */
@@ -111,9 +108,6 @@ export const DEFAULT_SETTINGS: Settings = {
 	countQuotes: true,
 	ignoreFolders: [],
 	badges: true,
-	reviewCount: 5,
-	reviewNudge: true,
-	statusBar: true,
 	panelCount: 25,
 	panelFirst: 5,
 	panelLook: "calm",
@@ -181,7 +175,6 @@ export const PHONE_SECRET = "clips-phone";
 export interface PluginData {
 	settings: Settings;
 	clips: Record<string, ClipState>;
-	daily: { day: string; ids: string[]; done: string[] };
 	seenVersion: string;
 	welcomed: boolean;
 	/** Kept AI results, so nothing is asked twice. */
@@ -191,7 +184,6 @@ export interface PluginData {
 export const EMPTY_DATA: PluginData = {
 	settings: DEFAULT_SETTINGS,
 	clips: {},
-	daily: { day: "", ids: [], done: [] },
 	seenVersion: "",
 	welcomed: false,
 	memo: { words: {}, picks: {}, tags: {}, tagged: [] },
@@ -212,7 +204,6 @@ export function mergeData(raw: unknown): PluginData {
 			index: { ...DEFAULT_SETTINGS.index, ...(s.index ?? {}) },
 		},
 		clips: d.clips ?? {},
-		daily: { ...EMPTY_DATA.daily, ...(d.daily ?? {}) },
 		seenVersion: d.seenVersion ?? "",
 		welcomed: d.welcomed ?? false,
 		memo: { ...EMPTY_DATA.memo, ...(d.memo ?? {}) },

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QuoteMatcher, nearCopies } from "../src/match";
 import { Relater } from "../src/relate";
-import { EMPTY_QUERY, groupHits, keepLater, pickDaily, runQuery, splitSearch, type Clip, type ClipState } from "../src/model";
+import { EMPTY_QUERY, groupHits, runQuery, splitSearch, type Clip, type ClipState } from "../src/model";
 import { clipAround, fuzzyMatch, hashId, keywords, normalize } from "../src/text";
 
 const DAY = 86400000;
@@ -100,21 +100,6 @@ test("groupHits by tag puts a clip under each tag and untagged last", () => {
 	const hits = runQuery([a, b, c], {}, EMPTY_QUERY, NOW);
 	const g = groupHits(hits, "tag", (k) => k);
 	assert.deepEqual(g.map((x) => [x.label, x.hits.length]), [["#x", 2], ["#y", 1], ["No tags", 1]]);
-});
-
-test("pickDaily: same pick all day, unused first, skips archived and snoozed", () => {
-	const clips = Array.from({ length: 30 }, (_, i) => clip("c" + i, "clip number " + i + " with some words", { uses: i < 15 ? [{ path: "u.md", how: "quote", since: NOW }] : [] }));
-	const state: Record<string, ClipState> = { c20: { arch: 1 }, c21: { snooze: NOW + DAY } };
-	const p1 = pickDaily(clips, state, 5, NOW);
-	const p2 = pickDaily(clips, state, 5, NOW + 3600000);
-	assert.deepEqual(p1, p2);
-	assert.equal(p1.length, 5);
-	assert.ok(!p1.includes("c20") && !p1.includes("c21"));
-	assert.ok(p1.every((id) => Number(id.slice(1)) >= 15), "unused clips come first");
-	const k = keepLater(undefined, NOW);
-	assert.equal(k.step, 1);
-	assert.equal(k.snooze, NOW + 7 * DAY);
-	assert.equal(keepLater({ step: 9 }, NOW).snooze, NOW + 180 * DAY);
 });
 
 test("fuzzyMatch: every word must match; typos and letters in order", () => {

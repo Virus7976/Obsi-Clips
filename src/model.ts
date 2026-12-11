@@ -59,12 +59,6 @@ export interface Clip {
 export interface ClipState {
 	star?: 1;
 	arch?: 1;
-	/** Not shown in review before this day (ms). */
-	snooze?: number;
-	/** How many times it was kept in review. */
-	step?: number;
-	/** Last time it was shown in review (ms). */
-	seen?: number;
 	/** Tags added in this plugin. */
 	tags?: string[];
 	/** Note path to when the use was first seen (ms). */
@@ -320,48 +314,4 @@ export function groupHits(hits: Hit[], by: GroupKey, kindName: (k: Kind) => stri
 	else if (by === "use") groups.sort((a) => (a.key === "unused" ? -1 : 1));
 	else groups.sort((a, b) => a.label.localeCompare(b.label));
 	return groups;
-}
-
-// ---------------------------------------------------------------------------
-// Review: a few clips a day, the forgotten ones first.
-// ---------------------------------------------------------------------------
-
-export const KEEP_STEPS = [7, 21, 60, 180];
-const DAY = 86400000;
-
-export function dayKey(t: number): string {
-	const d = new Date(t);
-	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-/**
- * Picks today's clips. Unused clips come first, then the ones not shown for longest. Starred clips come a bit
- * more often. The pick is the same all day (seeded by the date), so reopening review does not reshuffle it.
- */
-export function pickDaily(clips: Clip[], state: Record<string, ClipState>, n: number, now = Date.now()): string[] {
-	const today = dayKey(now);
-	const scored: [string, number][] = [];
-	for (const c of clips) {
-		const s = state[c.id];
-		if (s?.arch) continue;
-		if (s?.snooze && s.snooze > now) continue;
-		let score = 0;
-		if (!c.uses.length) score += 3;
-		if (!s?.seen) score += 2;
-		else score += Math.min(3, (now - s.seen) / (30 * DAY));
-		if (s?.star) score += 1.5;
-		score += Math.min(1.5, (now - c.clipped) / (90 * DAY));
-		// The same small mix-up all day.
-		const jitter = parseInt(hashId(today + c.id).slice(0, 6), 36) / 36 ** 6;
-		score += jitter * 2;
-		scored.push([c.id, score]);
-	}
-	scored.sort((a, b) => b[1] - a[1]);
-	return scored.slice(0, n).map((x) => x[0]);
-}
-
-/** The new state after "Keep for later": shown again after 7, 21, 60, then 180 days. */
-export function keepLater(s: ClipState | undefined, now = Date.now()): ClipState {
-	const step = Math.min((s?.step ?? 0) + 1, KEEP_STEPS.length);
-	return { ...s, step, seen: now, snooze: now + KEEP_STEPS[step - 1] * DAY };
 }

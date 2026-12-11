@@ -4,8 +4,8 @@ import { Ai } from "./ai";
 import { badgeExtension, badgePostProcessor, redrawBadges } from "./badges";
 import { insertAtCursor, originalLink, Target, textFor, formatClip } from "./insert";
 import { LIBRARY_VIEW, LibraryView } from "./library";
-import { ClipSuggest, ReviewModal, SetupModal, TidyModal } from "./modals";
-import { dayKey, pickDaily, type Clip, type Place, type Query } from "./model";
+import { ClipSuggest, SetupModal, TidyModal } from "./modals";
+import { type Clip, type Place, type Query } from "./model";
 import { PANEL_VIEW, PanelView } from "./panel";
 import { Relater } from "./relate";
 import { mergeData, PHONE_SECRET, type InsertFormat, type PluginData, type Settings } from "./settings";
@@ -24,7 +24,6 @@ export default class ClipsPlugin extends Plugin {
 	meaning!: MeaningIndex;
 	target!: Target;
 	private saveTimer = 0;
-	private statusEl: HTMLElement | null = null;
 	private settingTab!: ClipsSettingTab;
 	private autoTagging = false;
 
@@ -60,15 +59,11 @@ export default class ClipsPlugin extends Plugin {
 		this.registerEvent(this.app.vault.on("delete", (f) => f instanceof TFile && this.store.noteDeleted(f.path)));
 		this.registerEvent(this.app.vault.on("rename", (f, old) => f instanceof TFile && this.store.noteRenamed(f.path, old)));
 		this.registerEvent(this.app.metadataCache.on("resolved", () => this.store.usesSoon()));
-		this.registerEvent(this.store.on("change", () => {
-			redrawBadges(this);
-			this.updateStatus();
-		}));
+		this.registerEvent(this.store.on("change", () => redrawBadges(this)));
 		this.registerEvent(this.meaning.on("state", () => {
 			this.settingTab.update();
 			this.redrawMeaning();
 		}));
-		this.registerEvent(this.store.on("state", () => this.updateStatus()));
 		this.registerEvent(this.app.secretStorage.on("changed", () => this.settingTab.update()));
 
 		this.app.workspace.onLayoutReady(() => void this.start());
@@ -82,7 +77,6 @@ export default class ClipsPlugin extends Plugin {
 
 	private async start() {
 		this.target.track(this.app.workspace.getMostRecentLeaf());
-		if (!Platform.isMobile && this.settings.statusBar) this.makeStatus();
 		const fresh = !this.data.welcomed;
 		if (fresh) new SetupModal(this).open();
 		if (!this.store.needsFolders) await this.store.rebuild();
@@ -94,18 +88,6 @@ export default class ClipsPlugin extends Plugin {
 
 	private afterBuild(fresh: boolean) {
 		if (!this.store.ready || fresh) return;
-		const left = this.reviewLeft();
-		if (this.settings.reviewNudge && left && this.data.daily.done.length === 0) {
-			const frag = createFragment((f) => {
-				f.appendText(`${plural(left, "clip")} to look at today. `);
-				const a = f.createEl("a", { text: "Review", href: "#" });
-				a.addEventListener("click", (e) => {
-					e.preventDefault();
-					this.openReview();
-				});
-			});
-			new Notice(frag, 8000);
-		}
 		void this.autoTags();
 	}
 
@@ -126,18 +108,9 @@ export default class ClipsPlugin extends Plugin {
 		if (key === "badges" || key === "hideIds") redrawBadges(this);
 		if (key.startsWith("panel") || key === "ai.order") this.redrawPanel();
 		if (key === "libraryLook") for (const leaf of this.app.workspace.getLeavesOfType(LIBRARY_VIEW)) if (leaf.view instanceof LibraryView) leaf.view.redraw();
-		if (key === "statusBar") {
-			if (this.settings.statusBar && !Platform.isMobile) this.makeStatus();
-			else {
-				this.statusEl?.remove();
-				this.statusEl = null;
-			}
-		}
-		if (key === "reviewCount") this.data.daily = { day: "", ids: [], done: [] };
 		if (key === "index.on") void this.meaning.turned(this.settings.index.on);
 		if (key.startsWith("index.")) this.redrawMeaning();
 		if (key.startsWith("ai.") || key.startsWith("index.") || key === "folders") this.settingTab.update();
-		this.updateStatus();
 	}
 
 	/** Saves an AI choice that has passed its test, and turns AI on. */
@@ -196,7 +169,6 @@ export default class ClipsPlugin extends Plugin {
 			this.openLibrary();
 			void this.openPanel(false);
 		}
-		this.updateStatus();
 	}
 
 	// -----------------------------------------------------------------------
@@ -209,7 +181,6 @@ export default class ClipsPlugin extends Plugin {
 		this.addCommand({ id: "put-clip", name: "Put a clip in", callback: () => this.openPicker() });
 		this.addCommand({ id: "open-library", name: "Open library", callback: () => this.openLibrary({}, true) });
 		this.addCommand({ id: "open-panel", name: "Search in side bar", callback: () => void this.searchPanel() });
-		this.addCommand({ id: "review", name: "Review", callback: () => this.openReview(true) });
 		// No key by default: set one in Settings > Hotkeys. Works while the cursor is in a search box.
 		this.addCommand({ id: "search-deeper", name: "Search deeper with AI", checkCallback: (checking) => this.searchDeeper(checking) });
 	}
@@ -354,36 +325,6 @@ export default class ClipsPlugin extends Plugin {
 		if (reveal) await ws.revealLeaf(leaf);
 	}
 
-	/** Today's clips. With more, and today's are done, it adds a few more instead of stopping. */
-	openReview(more = false) {
-		if (!this.store.ready) {
-			new Notice(this.store.needsFolders ? "Pick your clip folders first." : "Still reading your clips. Try again in a moment.");
-			if (this.store.needsFolders) this.openSetup();
-			return;
-		}
-		if (!this.reviewLeft()) {
-			if (!more || !this.addMoreReview()) {
-				new Notice("Nothing to review today. New clips come tomorrow.");
-				return;
-			}
-			new Notice("Today's clips are done. Here are a few more.");
-		}
-		new ReviewModal(this).open();
-	}
-
-	/** Adds the next few clips to today's review. False when there are none left to add. */
-	private addMoreReview(): boolean {
-		const d = this.daily();
-		const skip = new Set([...d.ids, ...d.done]);
-		const rest = this.store.clips.filter((c) => !skip.has(c.id));
-		const ids = pickDaily(rest, this.data.clips, this.settings.reviewCount);
-		if (!ids.length) return false;
-		d.ids.push(...ids);
-		this.saveSoon();
-		this.updateStatus();
-		return true;
-	}
-
 	openTidy() {
 		if (!this.store.ready) return void new Notice("Still reading your clips.");
 		new TidyModal(this).open();
@@ -397,52 +338,6 @@ export default class ClipsPlugin extends Plugin {
 		const setting = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;
 		setting?.open();
 		setting?.openTabById(this.manifest.id);
-	}
-
-	// -----------------------------------------------------------------------
-	// Review
-	// -----------------------------------------------------------------------
-
-	/** Today's review pick, made once a day. */
-	daily(): PluginData["daily"] {
-		const today = dayKey(Date.now());
-		if (this.data.daily.day !== today || !this.data.daily.ids.length) {
-			const ids = this.store.ready ? pickDaily(this.store.clips, this.data.clips, this.settings.reviewCount) : [];
-			this.data.daily = { day: today, ids, done: this.data.daily.day === today ? this.data.daily.done : [] };
-			this.saveSoon();
-		}
-		return this.data.daily;
-	}
-
-	reviewLeft(): number {
-		if (!this.store.ready || !this.store.clips.length) return 0;
-		const d = this.daily();
-		return d.ids.filter((id) => !d.done.includes(id) && this.store.byId.has(id) && !this.store.state(id).arch).length;
-	}
-
-	markReviewed(id: string) {
-		const d = this.daily();
-		if (!d.done.includes(id)) d.done.push(id);
-		const st = this.store.state(id);
-		if (!st.seen || Date.now() - st.seen > 1000) this.store.setState(id, { ...st, seen: Date.now() });
-		this.saveSoon();
-		this.updateStatus();
-	}
-
-	private makeStatus() {
-		if (this.statusEl) return;
-		this.statusEl = this.addStatusBarItem();
-		this.statusEl.addClass("oc-status", "mod-clickable");
-		this.statusEl.setAttr("aria-label", "Review today's clips");
-		this.statusEl.addEventListener("click", () => this.openReview());
-		this.updateStatus();
-	}
-
-	private updateStatus() {
-		if (!this.statusEl) return;
-		const n = this.reviewLeft();
-		this.statusEl.setText(n ? `${n} to review` : "");
-		this.statusEl.toggleClass("is-hidden", !n);
 	}
 
 	// -----------------------------------------------------------------------

@@ -19,7 +19,7 @@ You can change this at any time in **Settings → Clips → Where clips are**.
 1. Install the plugin from **Settings → Community plugins** on the phone, or sync the plugin folder from your computer.
 2. The same setup opens on first start.
 3. Open the library from the ribbon (the quote icon) or the command palette.
-4. **Clips for this note** sits in the right side bar. Swipe from the right edge to open it. The buttons at its top search deeper with AI, put a clip in, start a review, open the library and change the card look.
+4. **Clips for this note** sits in the right side bar. Swipe from the right edge to open it. The buttons at its top search deeper with AI, put a clip in, open the library and change the card look.
 
 All buttons on a phone are big enough to tap. Card buttons are always visible, not only on hover.
 
@@ -32,7 +32,6 @@ Five commands, so they are easy to put on keys. Set keys in **Settings → Hotke
 | **Put a clip in** | Opens the clip picker. The clips that fit your note come first. With text selected, it searches for clips like that text and puts the clip after it. With no note open, it asks which note. |
 | **Open library** | Opens the library, or goes to it, with the cursor in its search. |
 | **Search in side bar** | Opens the side bar with the cursor in its search, even while you write in a note. Escape clears the search, and Escape again goes back to your note. |
-| **Review** | Today's clips. When they are done, a few more. |
 | **Search deeper with AI** | With AI set up, AI looks deeper for what is in the search box of the library or side bar, and the list moves to what it finds. It has no key of its own: give it one here. |
 
 Everything else is in the library's **⋯** menu, the right-click menu in a note, and Settings.
@@ -90,12 +89,14 @@ In your clip notes, each used clip shows a small **Used 3×** at its end, in bot
 
 ### The library
 
-Every clip in one place.
+Every clip in one place. It looks like a Bases cards view: the clips fill the page in columns, and each card shows its source and how often you used it. Pick **Text only** in settings for one plain list.
+
+![The library as cards](docs/media/library-cards.png)
 
 - **Search** with words, `#tag`, `is:unused`, `is:used`, `is:starred`, `is:archived`, `is:noted`, `color:green` or `type:book`.
 - **Sort** by best match, date clipped, times used, last used, source, length, colour or shuffle.
 - **Reverse** any sort with the arrow button next to it.
-- **Filter** by type, colour, used or not, starred or archived, has your note, date clipped, tags and sources. The button shows how many clips match before you close it. Each filter shows as a chip you can remove. **Clear all** removes them all.
+- **Filter** by type, colour, used or not, starred or archived, has your note, date clipped, tags and sources. It is one menu, like Obsidian's own. Each filter shows as a chip you can remove.
 - **Group** by source, type, tag, month clipped, colour or used or not. Tap a group to fold it.
 - **Select** many clips to star, tag, copy or archive them together.
 - The numbers at the top are buttons: **9 used** shows the used clips, **3 this week** shows the new ones.
@@ -112,7 +113,7 @@ Use Clips without the mouse, in the side bar and the library. On by default. Tur
 | `gg` `G` | First or last clip |
 | `Ctrl+d` `Ctrl+u` | Down or up 5 clips |
 | `/` | Search |
-| `Enter` | In search: go to the first clip. On a clip: put it in your note |
+| `Enter` | In search: go to the first clip. On a clip: put it in your note. In the side bar: show the whole clip; `Ctrl+Enter` puts it in |
 | `Shift+Enter` | Put it in as an embed |
 | `y` `c` | Copy as a quote |
 | `o` | Open where it came from |
@@ -136,19 +137,9 @@ nmap <Space>c :clips<CR>
 
 ![Filters](docs/media/filter.png)
 
+![A search](docs/media/library-search.png)
+
 ![Grouped by type](docs/media/grouped.png)
-
-### Review
-
-Each day, a few clips you have not used yet. Clips that were never shown come first.
-
-- **Put in a note** (`U`) asks which note, then puts it there.
-- **Keep** (`K`) brings it back later: in 7 days, then 21, 60 and 180.
-- **Star** (`S`) and **Archive** (`A`).
-
-When today's clips are done, **Review** gives you a few more. The status bar shows how many are left. A short notice reminds you once a day. Turn both off in **Review**.
-
-![Review](docs/media/review.png)
 
 ### Tidy
 
@@ -239,7 +230,7 @@ While Obsidian may use the phone's model, the Obsi app shows a small notificatio
 - **Embeds add a block id.** Putting a clip in as an embed adds a short id like `^clip-abc123` to the end of that clip in its note. If an app writes that note again from scratch, it can remove the id and the embed breaks. Obsi Bible notes are written over by the app, so Clips puts Bible clips in as quotes, not embeds. **Tidy → Broken links** finds any embed that broke.
 - **The plugin never changes your clip notes**, except to add that block id when you choose an embed.
 - **No work in the background.** The first count reads your notes once, then keeps the result. After that, only a note you change is read again. **Count uses again** (in the library's **⋯** menu) reads every note again if a count ever looks wrong.
-- Star, archive, review and tags you add in the plugin are kept in the plugin's own data. Tags in your notes stay in your notes.
+- Star, archive and tags you add in the plugin are kept in the plugin's own data. Tags in your notes stay in your notes.
 
 ## Settings
 
@@ -248,7 +239,6 @@ While Obsidian may use the phone's model, the Obsi app shows a small notificatio
 - **Where clips are**: the whole vault or only some folders, marked text, plain quotes, and the shortest clip to count.
 - **Putting clips in**: quote, embed or plain text, the callout type, and whether to add your note and where it came from.
 - **Counting uses**: pasted text counts or not, folders to ignore, and the **Used 3×** marks.
-- **Review**: how many clips a day, the daily notice and the status bar.
 - **Meaning search**: get or remove the model, in search, in the side bar, how close, and other devices.
 - **AI**: set up, change or remove AI, find by meaning, and tag ideas. See above.
 

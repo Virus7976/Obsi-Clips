@@ -69,7 +69,6 @@ export class PanelView extends ItemView {
 			if (!this.searchDeeper()) this.searchEl.focus();
 		});
 		this.navButton(bar, "corner-down-left", "Put a clip in", () => this.plugin.openPicker());
-		this.navButton(bar, "calendar-check", "Review", () => this.plugin.openReview(true));
 		this.navButton(bar, "library", "Open library", () => this.plugin.openLibrary({}, true));
 		this.navButton(bar, "layout-list", "Card look", (e) => this.lookMenu(e));
 		// Obsidian's own search box, under the buttons, as in the Search pane.
@@ -345,7 +344,7 @@ export class PanelView extends ItemView {
 			});
 			const matches = group.createDiv({ cls: "search-result-file-matches" });
 			for (const x of items) {
-				const card = clipCard(matches, this.plugin, x.c, { ...this.look(), here: true, ranges: x.ranges, focus, ...o.card?.(x.c) });
+				const card = clipCard(matches, this.plugin, x.c, { ...this.look(), here: true, ranges: x.ranges, focus, enterOpens: true, ...o.card?.(x.c) });
 				card.addClass("search-result-file-match");
 				// The matched words in Obsidian's own highlight.
 				card.querySelectorAll(".oc-hit").forEach((h) => h.addClass("search-result-file-matched-text"));

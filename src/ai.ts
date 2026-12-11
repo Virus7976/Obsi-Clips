@@ -8,10 +8,35 @@ import { PHONE_SECRET, PROVIDERS, type AiSettings, type PluginData } from "./set
 const MAX_MEMO = 400;
 /** Search deeper: at most this many clips, read in two steps (skim, then rank), each with its size of ask and cut. */
 const FIND_MAX = 2000;
-const SKIM_BATCH = 80;
-const SKIM_CUT = 110;
-const RANK_BATCH = 40;
-const RANK_CUT = 300;
+
+/**
+ * The numbers search deeper works with. One object, so tools/tune can try other values; the plugin never changes them.
+ * skimBatch and skimCut: clips per skim ask, and letters shown of each. rankBatch and rankCut: the same for rank.
+ * keep: the lowest rank score (0 to 5) that is kept. words: the most other words AI gives for a search.
+ */
+export const TUNE = { skimBatch: 80, skimCut: 110, rankBatch: 40, rankCut: 300, keep: 3, words: 14, wordsTokens: 110 };
+
+/** What AI is told for each job. Here, so tools/tune can try other wording. */
+export const PROMPTS = {
+	words:
+		"You help a person search their own saved quotes from books. First find the topic behind the search. " +
+		"Then give the plain words that quotes on that topic use, for it or against it: the people, roles and " +
+		"actions in them. Example: for 'is money the root of evil' give greed, wealth, rich, poor, gold, love, sin, coin. When the search hints at who said it, add the likely names of people or books. " +
+		"The person may remember it wrong. Single words only, lowercase. " +
+		'Answer with JSON only: {"words": ["..."]} with 8 to 14 words.',
+	skim:
+		"A person searches their own saved quotes for a topic. Pick every numbered quote that may be about that topic, " +
+		"even in other words, for it or against it, or showing it in a story. Leave out quotes plainly about something " +
+		"else. When unsure, pick it: a second step looks closer. " +
+		'Answer with JSON only: {"ids": [numbers]}.',
+	rank:
+		"A person searches their own saved quotes. Write the topic they mean in a few words. Then score each numbered quote: " +
+		"5 = exactly what they look for; 4 = clearly about that topic, even in other words; 3 = partly about it; " +
+		"2 = same wider field only; 1 = only shares a word; 0 = about something else. A quote that agrees, disagrees, or shows the topic in a story is about it. They may " +
+		"remember it wrong or only in part: match the idea, the context and who said it (the source is in brackets, and " +
+		"their own note on a quote after it). " +
+		'Answer with JSON only: {"topic": "...", "scores": [one number for each quote, in order]}.',
+};
 
 /** A clip as search deeper sends it: its words, where it is from, and the person's own note on it. */
 export interface FindClip {
@@ -262,16 +287,8 @@ export class Ai {
 		const key = hashId("3|" + q);
 		if (memo[key]) return memo[key];
 		return this.once("w" + key, async () => {
-			const out = await this.askJson<{ words?: unknown }>(
-				"You help a person search their own saved quotes from books. First find the topic behind the search. " +
-					"Then give the plain words that quotes on that topic use, for it or against it: the people, roles and " +
-					"actions in them. Example: for 'is money the root of evil' give greed, wealth, rich, poor, gold, love, sin, coin. When the search hints at who said it, add the likely names of people or books. " +
-					"The person may remember it wrong. Single words only, lowercase. " +
-					'Answer with JSON only: {"words": ["..."]} with 8 to 14 words.',
-				q,
-				110,
-			);
-			const words = Array.isArray(out?.words) ? out.words.filter((w): w is string => typeof w === "string").map((w) => w.toLowerCase().trim()).filter((w) => w && !w.includes(" ")).slice(0, 14) : [];
+			const out = await this.askJson<{ words?: unknown }>(PROMPTS.words, q, TUNE.wordsTokens);
+			const words = Array.isArray(out?.words) ? out.words.filter((w): w is string => typeof w === "string").map((w) => w.toLowerCase().trim()).filter((w) => w && !w.includes(" ")).slice(0, TUNE.words) : [];
 			if (words.length) this.remember(memo, key, words);
 			return words;
 		});
@@ -302,8 +319,8 @@ export class Ai {
 			let short = list;
 			// Kept only when every ask answered: a part that failed would be remembered as "nothing" for good.
 			let whole = true;
-			if (list.length > RANK_BATCH) {
-				const got = await Promise.all(evenParts(list, SKIM_BATCH).map((part) => this.skim(q, part, words)));
+			if (list.length > TUNE.rankBatch) {
+				const got = await Promise.all(evenParts(list, TUNE.skimBatch).map((part) => this.skim(q, part, words)));
 				if (got.every((g) => !g)) return null;
 				if (got.some((g) => !g)) whole = false;
 				const keep = new Set(got.flatMap((g) => g ?? []));
@@ -311,7 +328,7 @@ export class Ai {
 			}
 			// Nothing found is not remembered, so the next try asks again.
 			if (!short.length) return [];
-			const got = await Promise.all(evenParts(short, RANK_BATCH).map((part) => this.rank(q, part, words)));
+			const got = await Promise.all(evenParts(short, TUNE.rankBatch).map((part) => this.rank(q, part, words)));
 			if (got.every((g) => !g)) return null;
 			if (got.some((g) => !g)) whole = false;
 			// Highest score first, across every ask.
@@ -323,14 +340,7 @@ export class Ai {
 
 	/** Step 1 of search deeper: the numbered clips that may be about the topic. Generous: step 2 looks closer. */
 	private async skim(q: string, list: FindClip[], words: string[] = []): Promise<string[] | null> {
-		const out = await this.askJson<{ ids?: unknown }>(
-			"A person searches their own saved quotes for a topic. Pick every numbered quote that may be about that topic, " +
-				"even in other words, for it or against it, or showing it in a story. Leave out quotes plainly about something " +
-				"else. When unsure, pick it: a second step looks closer. " +
-				'Answer with JSON only: {"ids": [numbers]}.',
-			"I am looking for: " + q + "\n\nMy saved quotes:\n" + numbered(list, SKIM_CUT, 60, words),
-			240,
-		);
+		const out = await this.askJson<{ ids?: unknown }>(PROMPTS.skim, "I am looking for: " + q + "\n\nMy saved quotes:\n" + numbered(list, TUNE.skimCut, 60, words), 240);
 		if (!out || !Array.isArray(out.ids)) return null;
 		return toIds(out.ids, list);
 	}
@@ -340,19 +350,10 @@ export class Ai {
 	 * A score for every clip makes AI judge each one, which keeps out more of the clips that only share a word.
 	 */
 	private async rank(q: string, list: FindClip[], words: string[] = []): Promise<{ id: string; s: number }[] | null> {
-		const out = await this.askJson<{ scores?: unknown }>(
-			"A person searches their own saved quotes. Write the topic they mean in a few words. Then score each numbered quote: " +
-				"5 = exactly what they look for; 4 = clearly about that topic, even in other words; 3 = partly about it; " +
-				"2 = same wider field only; 1 = only shares a word; 0 = about something else. A quote that agrees, disagrees, or shows the topic in a story is about it. They may " +
-				"remember it wrong or only in part: match the idea, the context and who said it (the source is in brackets, and " +
-				"their own note on a quote after it). " +
-				'Answer with JSON only: {"topic": "...", "scores": [one number for each quote, in order]}.',
-			"I am looking for: " + q + "\n\nMy saved quotes:\n" + numbered(list, RANK_CUT, 120, words),
-			60 + list.length * 3,
-		);
+		const out = await this.askJson<{ scores?: unknown }>(PROMPTS.rank, "I am looking for: " + q + "\n\nMy saved quotes:\n" + numbered(list, TUNE.rankCut, 120, words), 60 + list.length * 3);
 		if (!out || !Array.isArray(out.scores)) return null;
 		const score = out.scores.map((n) => (typeof n === "number" ? n : parseInt(String(n), 10)));
-		return list.map((c, i) => ({ id: c.id, s: score[i] })).filter((x) => x.s >= 3);
+		return list.map((c, i) => ({ id: c.id, s: score[i] })).filter((x) => x.s >= TUNE.keep);
 	}
 
 	/**
