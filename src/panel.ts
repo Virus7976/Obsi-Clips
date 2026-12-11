@@ -325,12 +325,14 @@ export class PanelView extends ItemView {
 			setIcon(arrow, "right-triangle");
 			title.createDiv({ cls: "tree-item-inner", text: source });
 			title.createDiv({ cls: "tree-item-flair-outer" }).createSpan({ cls: "tree-item-flair", text: String(items.length) });
+			// Folds in place, with no redraw, so the keyboard cursor stays on the group.
 			title.addEventListener("click", () => {
-				if (this.folded.has(source)) this.folded.delete(source);
-				else this.folded.add(source);
-				void this.draw();
+				const fold = !this.folded.has(source);
+				if (fold) this.folded.add(source);
+				else this.folded.delete(source);
+				group.toggleClass("is-collapsed", fold);
+				arrow.toggleClass("is-collapsed", fold);
 			});
-			if (shut) continue;
 			const matches = group.createDiv({ cls: "search-result-file-matches" });
 			for (const x of items) {
 				const card = clipCard(matches, this.plugin, x.c, { ...this.look(), here: true, ranges: x.ranges, focus });

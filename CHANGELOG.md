@@ -1,5 +1,12 @@
 # What's new
 
+## 0.9.9 (10 Dec 2026)
+
+**Folding a book in side bar search keeps your place.**
+
+- Folding a group with its arrow (or `h` in Sidebar Jump) now folds it in place, as Obsidian's Search does. The list no longer draws itself again, so the keyboard cursor stays on the group.
+- With Sidebar Jump 1.6.5: `gg` and `G` go to the first and last clip, `}` and `{` jump over a whole book to the next one, and `zM` and `zR` fold and unfold every book.
+
 ## 0.9.8 (10 Dec 2026)
 
 **Search in the side bar looks like Obsidian's Search, and shows the part of a clip that matches.**
