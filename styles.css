@@ -952,3 +952,22 @@ a.oc-ai-keylink.is-hidden { display: none; }
 .oc-panel .oc-card .oc-actions .oc-icon-btn.sidebar-jump-control { color: var(--icon-color-hover); background: var(--background-modifier-hover); }
 .oc-panel .oc-actions .oc-icon-btn svg { width: var(--icon-s, 16px); height: var(--icon-s, 16px); }
 .oc-panel .oc-actions .oc-put { color: var(--icon-color); }
+
+/* The top row of buttons sits flat on the side bar, as above the file list. */
+.oc-panel > .nav-header { flex: none; }
+.oc-panel .oc-panel-search { padding-top: 0; }
+
+/* The marker colour: a small dot in the line under the text, not a bar, so a row looks like a file row. */
+.oc-panel .oc-card::before { display: none; }
+.oc-panel .oc-card,
+.oc-panel .oc-card.is-compact,
+.oc-panel .oc-card.is-quiet { padding-left: var(--size-4-3); }
+.oc-panel .oc-card[data-color] .oc-meta::before {
+	content: "";
+	flex: none;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: rgb(var(--oc-c));
+	align-self: center;
+}

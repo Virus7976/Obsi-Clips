@@ -1,5 +1,14 @@
 # What's new
 
+## 0.9.7 (10 Dec 2026)
+
+**The side bar has a row of buttons at the top, as above the file list.**
+
+![The Clips side bar with its row of buttons](https://raw.githubusercontent.com/Virus7976/Obsi-Clips/main/docs/media/side-bar-top.png)
+
+- The buttons: Search deeper with AI, Put a clip in, Review, Open library, and Card look (Calm, Detailed or Text only). The AI button shows only when AI is set up.
+- A clip's marker colour is now a small dot under its text, not a bar at its side.
+
 ## 0.9.6 (10 Dec 2026)
 
 **Search deeper reads the clips close in meaning too. The side bar looks like Obsidian.**

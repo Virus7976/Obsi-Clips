@@ -1,5 +1,5 @@
 // The side bar: clips that fit the note you are writing. In a clip note it lists that note's clips and their uses.
-import { ItemView, MarkdownView, Platform, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
+import { ItemView, MarkdownView, Menu, Platform, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
 import type ClipsPlugin from "./main";
 import { blend, Relater } from "./relate";
 import { GET_MB } from "./meaning";
@@ -17,6 +17,7 @@ export class PanelView extends ItemView {
 	private bodyEl!: HTMLElement;
 	private headEl!: HTMLElement;
 	private searchEl!: HTMLInputElement;
+	private deeperBtn!: HTMLElement;
 	private timer = 0;
 	private picks: string[] | null = null;
 	private picksFor = "";
@@ -50,7 +51,16 @@ export class PanelView extends ItemView {
 		root.empty();
 		root.addClass("oc-panel");
 		if (Platform.isMobile) root.addClass("is-mobile");
-		// Obsidian's own search box, on top, as in the Search pane.
+		// The row of icon buttons at the top, the same as above the file list.
+		const bar = root.createDiv({ cls: "nav-header" }).createDiv({ cls: "nav-buttons-container" });
+		this.deeperBtn = this.navButton(bar, "telescope", "Search deeper with AI", () => {
+			if (!this.searchDeeper()) this.searchEl.focus();
+		});
+		this.navButton(bar, "corner-down-left", "Put a clip in", () => this.plugin.openPicker());
+		this.navButton(bar, "calendar-check", "Review", () => this.plugin.openReview(true));
+		this.navButton(bar, "library", "Open library", () => this.plugin.openLibrary({}, true));
+		this.navButton(bar, "layout-list", "Card look", (e) => this.lookMenu(e));
+		// Obsidian's own search box, under the buttons, as in the Search pane.
 		const search = root.createDiv({ cls: "oc-panel-search" }).createDiv({ cls: "search-input-container" });
 		this.searchEl = search.createEl("input", { attr: { type: "search", placeholder: "Search all clips", "aria-label": "Search all clips", enterkeyhint: "search", spellcheck: "false" } });
 		this.searchEl.addEventListener("input", () => void this.draw());
@@ -124,6 +134,9 @@ export class PanelView extends ItemView {
 		await this.drawNow();
 		// The count under Search: every clip shown, from matches, meaning search and AI.
 		this.headEl.querySelector(".oc-search-count")?.setText(plural(this.bodyEl.querySelectorAll(".oc-card").length, "clip"));
+		// The AI button shows only with AI set up, and is lit while AI's part is shown for this search.
+		this.deeperBtn.toggleClass("is-hidden", !this.plugin.ai.usable());
+		this.deeperBtn.toggleClass("is-active", !!this.meaning && this.meaning.query === this.searchEl.value.trim());
 		back();
 	}
 
@@ -285,6 +298,39 @@ export class PanelView extends ItemView {
 				void this.draw();
 			});
 		}
+	}
+
+	/** An icon button in the top row, as Obsidian makes them above the file list. */
+	private navButton(bar: HTMLElement, icon: string, label: string, click: (e: MouseEvent) => void): HTMLElement {
+		const b = bar.createDiv({ cls: "clickable-icon nav-action-button", attr: { "aria-label": label, role: "button", tabindex: "0" } });
+		setIcon(b, icon);
+		b.addEventListener("click", click);
+		b.addEventListener("keydown", (e) => {
+			if (e.key !== "Enter" && e.key !== " ") return;
+			e.preventDefault();
+			const r = b.getBoundingClientRect();
+			click(new MouseEvent("click", { clientX: r.left, clientY: r.bottom }));
+		});
+		return b;
+	}
+
+	/** The card look, picked from a menu like the sort menu above the file list. */
+	private lookMenu(e: MouseEvent) {
+		const m = new Menu();
+		const names = { calm: "Calm", detailed: "Detailed", text: "Text only" } as const;
+		for (const look of ["calm", "detailed", "text"] as const) {
+			m.addItem((i) =>
+				i
+					.setTitle(names[look])
+					.setChecked(this.plugin.settings.panelLook === look)
+					.onClick(() => {
+						this.plugin.settings.panelLook = look;
+						void this.plugin.saveNow();
+						void this.draw();
+					}),
+			);
+		}
+		m.showAtMouseEvent(e);
 	}
 
 	/** How many clips show at first and with each Show more. */

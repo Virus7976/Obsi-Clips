@@ -19,7 +19,7 @@ You can change this at any time in **Settings → Clips → Where clips are**.
 1. Install the plugin from **Settings → Community plugins** on the phone, or sync the plugin folder from your computer.
 2. The same setup opens on first start.
 3. Open the library from the ribbon (the quote icon) or the command palette.
-4. **Clips for this note** sits in the right side bar. Swipe from the right edge to open it.
+4. **Clips for this note** sits in the right side bar. Swipe from the right edge to open it. The buttons at its top search deeper with AI, put a clip in, start a review, open the library and change the card look.
 
 All buttons on a phone are big enough to tap. Card buttons are always visible, not only on hover.
 
