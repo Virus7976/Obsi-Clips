@@ -15,12 +15,12 @@ export class LibraryView extends ItemView {
 	private searchEl!: HTMLInputElement;
 	private listEl!: HTMLElement;
 	private chipsEl!: HTMLElement;
-	private statsEl!: HTMLElement;
 	private countEl!: HTMLElement;
-	private sortBtn!: HTMLButtonElement;
-	private revBtn!: HTMLButtonElement;
-	private filterBtn!: HTMLButtonElement;
-	private groupBtn!: HTMLButtonElement;
+	private totalBtn!: ToolButton;
+	private reviewBtn!: ToolButton;
+	private sortBtn!: ToolButton;
+	private filterBtn!: ToolButton;
+	private groupBtn!: ToolButton;
 	private selectBar!: HTMLElement;
 	private hits: Hit[] = [];
 	private extra: Hit[] = [];
@@ -71,50 +71,39 @@ export class LibraryView extends ItemView {
 		root.addClass("oc-library");
 		if (Platform.isMobile) root.addClass("is-mobile");
 
-		const head = root.createDiv({ cls: "oc-lib-head" });
-		const top = head.createDiv({ cls: "oc-lib-top" });
-		top.createEl("h2", { cls: "oc-lib-title", text: "Clips" });
-		this.statsEl = top.createDiv({ cls: "oc-lib-stats" });
+		// The top, as Obsidian's Bases view has it: one slim toolbar, then a search row.
+		const head = root.createDiv({ cls: "bases-header oc-lib-head" });
+		const bar = head.createDiv({ cls: "bases-toolbar oc-lib-bar" });
+		this.totalBtn = toolButton(bar, "oc-lib-total bases-toolbar-result-count", "quote", "Clips", (e) => this.totalMenu(e));
+		this.reviewBtn = toolButton(bar, "oc-lib-review", "calendar-check", "Review", () => this.plugin.openReview());
+		bar.createDiv({ cls: "oc-spacer" });
+		this.sortBtn = toolButton(bar, "bases-toolbar-sort-menu", "arrow-up-down", "Sort", (e) => this.sortMenu(e));
+		this.groupBtn = toolButton(bar, "bases-toolbar-group-menu", "stretch-horizontal", "Group", (e) => this.groupMenu(e));
+		this.filterBtn = toolButton(bar, "bases-toolbar-filter-menu", "list-filter", "Filter", () => new FilterModal(this.plugin, this.q, (q) => this.setQuery(q)).open());
+		const more = bar.createDiv({ cls: "bases-toolbar-item" });
+		iconButton(more, "more-vertical", "More", (e) => this.moreMenu(e), "clickable-icon");
 
-		const search = head.createDiv({ cls: "oc-search" });
-		setIcon(search.createSpan({ cls: "oc-search-icon" }), "search");
+		const row = root.createDiv({ cls: "bases-search-row oc-lib-search" });
+		const search = row.createDiv({ cls: "search-input-container document-search-input" });
 		this.searchEl = search.createEl("input", { attr: { type: "search", placeholder: "Search clips, #tag, is:unused", "aria-label": "Search clips", enterkeyhint: "search", spellcheck: "false" } });
 		this.searchEl.value = this.q.text;
-		const clear = iconButton(search, "x", "Clear search", () => {
+		const clear = search.createDiv({ cls: "search-input-clear-button", attr: { "aria-label": "Clear search" } });
+		clear.addEventListener("click", () => {
 			this.searchEl.value = "";
 			this.onSearch();
 			this.searchEl.focus();
-		}, "oc-search-clear");
+		});
+		this.countEl = search.createDiv({ cls: "document-search-count" });
 		this.searchEl.addEventListener("input", () => {
-			clear.toggleClass("is-hidden", !this.searchEl.value);
 			this.onSearch();
 		});
-		clear.toggleClass("is-hidden", !this.q.text);
 
-		const bar = head.createDiv({ cls: "oc-toolbar" });
-		this.sortBtn = bar.createEl("button", { cls: "oc-tool", attr: { type: "button", "aria-label": "Sort" } });
-		this.sortBtn.addEventListener("click", (e) => this.sortMenu(e));
-		this.revBtn = bar.createEl("button", { cls: "oc-tool oc-tool-icon", attr: { type: "button" } });
-		this.revBtn.addEventListener("click", () => {
-			this.q.reverse = !this.q.reverse;
-			this.saveQuery();
-			this.refresh();
-		});
-		this.filterBtn = bar.createEl("button", { cls: "oc-tool", attr: { type: "button", "aria-label": "Filter" } });
-		this.filterBtn.addEventListener("click", () => new FilterModal(this.plugin, this.q, (q) => this.setQuery(q)).open());
-		this.groupBtn = bar.createEl("button", { cls: "oc-tool", attr: { type: "button", "aria-label": "Group" } });
-		this.groupBtn.addEventListener("click", (e) => this.groupMenu(e));
-		bar.createDiv({ cls: "oc-spacer" });
-		iconButton(bar, "more-vertical", "More", (e) => this.moreMenu(e), "oc-tool oc-tool-icon");
-
-		this.chipsEl = head.createDiv({ cls: "oc-chips" });
-		this.selectBar = head.createDiv({ cls: "oc-select-bar is-hidden" });
-		this.countEl = root.createDiv({ cls: "oc-count" });
+		this.chipsEl = root.createDiv({ cls: "oc-chips" });
+		this.selectBar = root.createDiv({ cls: "oc-select-bar is-hidden" });
 		this.listEl = root.createDiv({ cls: "oc-list", attr: { role: "feed", "aria-label": "Clips" } });
 		const keys = { plugin: this.plugin, list: this.listEl, search: this.searchEl, all: () => this.more?.(Infinity), deeper: () => this.searchDeeper() };
 		this.registerDomEvent(this.searchEl, "keydown", searchKeys(keys, () => {
 			this.searchEl.value = "";
-			clear.addClass("is-hidden");
 			this.onSearch();
 		}));
 		this.registerDomEvent(this.listEl, "keydown", listKeys(keys));
@@ -249,50 +238,38 @@ export class LibraryView extends ItemView {
 		const used = all.filter((c) => c.uses.length).length;
 		const week = Date.now() - 7 * 86400000;
 		const thisWeek = all.filter((c) => c.uses.some((u) => u.since >= week)).length;
-		this.statsEl.empty();
-		if (!store.ready) {
-			this.statsEl.setText(!this.plugin.store.needsFolders ? "Reading your clips…" : "");
-		} else {
-			const stat = (label: string, onClick?: () => void) => {
-				const b = this.statsEl.createEl(onClick ? "button" : "span", { cls: "oc-stat", text: label });
-				if (onClick) b.addEventListener("click", onClick);
-			};
-			stat(plural(all.length, "clip"));
-			stat(`${used.toLocaleString()} used${all.length ? ` (${Math.round((used / all.length) * 100)}%)` : ""}`, () => this.setQuery({ use: "used", sort: "lastUsed", reverse: false }));
-			if (thisWeek) stat(`${thisWeek} this week`, () => this.setQuery({ use: "used", sort: "lastUsed", reverse: false }));
-			const due = this.plugin.reviewLeft();
-			if (due) {
-				const r = this.statsEl.createEl("button", { cls: "oc-stat oc-review-btn", text: `Review ${due}` });
-				r.addEventListener("click", () => this.plugin.openReview());
-			}
-			if (store.scanning) this.statsEl.createSpan({ cls: "oc-stat oc-muted", text: "Counting uses…" });
-		}
+		this.totalBtn.label.setText(!store.ready ? (store.needsFolders ? "Clips" : "Reading your clips…") : `${plural(all.length, "clip")} · ${used.toLocaleString()} used${store.scanning ? " · counting…" : ""}`);
+		this.stats = { all: all.length, used, thisWeek };
+		const due = store.ready ? this.plugin.reviewLeft() : 0;
+		this.reviewBtn.el.toggleClass("is-hidden", !due);
+		this.reviewBtn.badge(due);
 
 		const sort = SORTS.find((s) => s.id === this.q.sort) ?? SORTS[1];
 		const searching = !!splitSearch(this.q.text).words;
 		const shownSort = this.q.sort === "relevance" && !searching ? SORTS[1] : sort;
-		this.sortBtn.empty();
-		setIcon(this.sortBtn.createSpan({ cls: "oc-tool-ico" }), "arrow-up-down");
-		this.sortBtn.createSpan({ cls: "oc-tool-label", text: shownSort.name });
-		this.revBtn.empty();
-		setIcon(this.revBtn, this.q.reverse ? "arrow-up-narrow-wide" : "arrow-down-wide-narrow");
-		this.revBtn.setAttr("aria-label", this.q.reverse ? "Reversed: tap for normal order" : "Reverse the order");
-		this.revBtn.toggleClass("is-active", this.q.reverse);
+		this.sortBtn.label.setText(shownSort.name + (this.q.reverse ? ", reversed" : ""));
 
 		const n = filterCount(this.q);
-		this.filterBtn.empty();
-		setIcon(this.filterBtn.createSpan({ cls: "oc-tool-ico" }), "list-filter");
-		this.filterBtn.createSpan({ cls: "oc-tool-label", text: "Filter" });
-		if (n) this.filterBtn.createSpan({ cls: "oc-badge", text: String(n) });
-		this.filterBtn.toggleClass("is-active", n > 0);
-
-		this.groupBtn.empty();
-		setIcon(this.groupBtn.createSpan({ cls: "oc-tool-ico" }), "layers");
-		this.groupBtn.createSpan({ cls: "oc-tool-label", text: this.q.group === "none" ? "Group" : GROUPS.find((g) => g.id === this.q.group)?.name ?? "Group" });
-		this.groupBtn.toggleClass("is-active", this.q.group !== "none");
+		this.filterBtn.badge(n);
+		this.filterBtn.el.toggleClass("is-active", n > 0);
+		this.groupBtn.label.setText(this.q.group === "none" ? "Group" : GROUPS.find((g) => g.id === this.q.group)?.name ?? "Group");
+		this.groupBtn.el.toggleClass("is-active", this.q.group !== "none");
 
 		this.drawChips();
 		this.drawSelectBar();
+	}
+
+	private stats = { all: 0, used: 0, thisWeek: 0 };
+
+	/** The clip count opens the numbers behind it, each one a filter. */
+	private totalMenu(e: MouseEvent) {
+		const { all, used, thisWeek } = this.stats;
+		const m = new Menu();
+		m.addItem((i) => i.setTitle(`All clips (${all.toLocaleString()})`).setIcon("quote").onClick(() => this.setQuery({ use: "any" })));
+		m.addItem((i) => i.setTitle(`Used (${used.toLocaleString()}, ${all ? Math.round((used / all) * 100) : 0}%)`).setIcon("check").onClick(() => this.setQuery({ use: "used", sort: "lastUsed", reverse: false })));
+		m.addItem((i) => i.setTitle(`Not used yet (${(all - used).toLocaleString()})`).setIcon("circle-dashed").onClick(() => this.setQuery({ use: "unused" })));
+		if (thisWeek) m.addItem((i) => i.setTitle(`Used this week (${thisWeek})`).setIcon("calendar").onClick(() => this.setQuery({ use: "used", sort: "lastUsed", reverse: false })));
+		m.showAtMouseEvent(e);
 	}
 
 	private drawChips() {
@@ -300,9 +277,15 @@ export class LibraryView extends ItemView {
 		const el = this.chipsEl;
 		el.empty();
 		const chip = (label: string, off: () => void) => {
-			const c = el.createEl("button", { cls: "oc-chip", attr: { type: "button", "aria-label": "Remove filter " + label } });
-			c.createSpan({ text: label });
-			setIcon(c.createSpan({ cls: "oc-chip-x" }), "x");
+			const c = el.createDiv({ cls: "multi-select-pill oc-pill", attr: { role: "button", tabindex: "0", "aria-label": "Remove filter " + label } });
+			c.createDiv({ cls: "multi-select-pill-content", text: label });
+			setIcon(c.createDiv({ cls: "multi-select-pill-remove-button" }), "x");
+			c.addEventListener("keydown", (e) => {
+				if (e.key === "Enter" || e.key === " " || e.key === "Backspace" || e.key === "Delete") {
+					e.preventDefault();
+					c.click();
+				}
+			});
 			c.addEventListener("click", () => {
 				off();
 				this.saveQuery();
@@ -416,10 +399,12 @@ export class LibraryView extends ItemView {
 			let body: HTMLElement = list;
 			if (g.label) {
 				const sec = list.createDiv({ cls: "oc-group" + (this.collapsed.has(g.key) ? " is-collapsed" : "") });
-				const h = sec.createEl("button", { cls: "oc-group-head", attr: { type: "button", "aria-expanded": String(!this.collapsed.has(g.key)) } });
-				setIcon(h.createSpan({ cls: "oc-group-chev" }), "chevron-down");
-				h.createSpan({ cls: "oc-group-label", text: g.label });
+				// As Bases shows a group: what it is grouped by, its value, and an arrow to fold it.
+				const h = sec.createEl("button", { cls: "bases-group-heading mod-collapsible oc-group-head", attr: { type: "button", "aria-expanded": String(!this.collapsed.has(g.key)) } });
+				h.createSpan({ cls: "bases-group-property", text: (GROUPS.find((x) => x.id === this.q.group)?.name ?? "").toLowerCase() });
+				h.createSpan({ cls: "bases-group-value", text: g.label });
 				h.createSpan({ cls: "oc-group-count", text: String(g.hits.length) });
+				setIcon(h.createSpan({ cls: "collapse-indicator collapse-icon" + (this.collapsed.has(g.key) ? " is-collapsed" : "") }), "right-triangle");
 				h.addEventListener("click", () => {
 					if (this.collapsed.has(g.key)) this.collapsed.delete(g.key);
 					else this.collapsed.add(g.key);
@@ -774,4 +759,39 @@ export class FilterModal extends Modal {
 function strongHits(hits: Hit[], words: string): Hit[] {
 	const n = words.split(/\s+/).filter(Boolean).length;
 	return hits.filter((h) => h.score >= 8 * n);
+}
+
+interface ToolButton {
+	el: HTMLElement;
+	label: HTMLElement;
+	/** Shows a number after the label, or hides it for 0. */
+	badge(n: number): void;
+}
+
+/** A button in the toolbar, made as Obsidian's Bases makes them: an icon and a word, with no box. */
+function toolButton(bar: HTMLElement, cls: string, icon: string, label: string, click: (e: MouseEvent) => void): ToolButton {
+	const item = bar.createDiv({ cls: "bases-toolbar-item " + cls });
+	const b = item.createDiv({ cls: "text-icon-button tappable", attr: { role: "button", tabindex: "0", "aria-label": label } });
+	setIcon(b.createSpan({ cls: "text-button-icon" }), icon);
+	const text = b.createSpan({ cls: "text-button-label", text: label });
+	const flair = b.createSpan({ cls: "flair toolbar-badge is-hidden" });
+	// Menus open under the button, from a click or from the keyboard.
+	const open = () => {
+		const r = b.getBoundingClientRect();
+		click(new MouseEvent("click", { clientX: r.left, clientY: r.bottom }));
+	};
+	b.addEventListener("click", open);
+	b.addEventListener("keydown", (e) => {
+		if (e.key !== "Enter" && e.key !== " ") return;
+		e.preventDefault();
+		open();
+	});
+	return {
+		el: item,
+		label: text,
+		badge: (n) => {
+			flair.setText(String(n));
+			flair.toggleClass("is-hidden", !n);
+		},
+	};
 }

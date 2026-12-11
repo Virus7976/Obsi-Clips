@@ -1,5 +1,17 @@
 # What's new
 
+## 0.11.0 (11 Dec 2026)
+
+**The library looks like Obsidian's own Bases view.**
+
+![The library with Obsidian's toolbar and cards](https://raw.githubusercontent.com/Virus7976/Obsi-Clips/main/docs/media/library-native.png)
+
+- One slim toolbar, as in a Bases view: the clip count and Review on the left; Sort, Group, Filter and More on the right, as plain buttons with no boxes. A number after Filter and Review shows how many.
+- Click the clip count to show all, used or not-used clips, or the ones used this week.
+- The search row sits under the toolbar, with the number of matches at its right.
+- Cards have a thin edge, as Bases cards do. The colour of a clip is a dot before its source, as in the side bar.
+- Groups are headed as Bases heads them ("source  Letters from a Stoic"). Filters in use are Obsidian's own pills.
+
 ## 0.10.0 (11 Dec 2026)
 
 **Every side bar list is grouped like Obsidian's Search.**
