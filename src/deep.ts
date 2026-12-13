@@ -29,7 +29,7 @@ export const DEEP_ALL = 2000;
 export async function deepFind(ai: DeepAi, meaning: DeepMeaning, query: string, pool: Clip[], skip: Set<string>, max = DEEP_MAX): Promise<Clip[] | null> {
 	const left = pool.filter((c) => !skip.has(c.id));
 	const cands = left.length <= max ? onceEach([left], max) : await gather(ai, meaning, query, left, max);
-	const ids = await ai.findClips(query, cands.map((c) => ({ id: c.id, text: c.text, source: c.source, note: c.places[0]?.note ?? "" })));
+	const ids = await ai.findClips(query, cands.map((c) => ({ id: c.id, text: c.text, source: c.source, note: c.places[0]?.note ?? "", context: c.places[0]?.context ?? "" })));
 	if (!ids) return null;
 	const byId = new Map(cands.map((c) => [c.id, c]));
 	return ids.map((id) => byId.get(id)).filter((c): c is Clip => !!c);

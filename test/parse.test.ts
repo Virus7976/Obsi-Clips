@@ -196,3 +196,48 @@ test("A block id on the time line keeps the clip the same and is found", () => {
 	assert.equal(b.where, "15:35");
 	assert.equal(b.blockId, "clip-ab12cd");
 });
+
+const CTX_Q1 = "> ==🟡They must interest you, Dorian.== [↗](https://x)";
+const CTX_Q2 = "> ==🔴Youth is the one thing worth having.== [↗](https://x)";
+
+test("Obsi context in a box after the note: note, tags and context each in their place", () => {
+	const body = [
+		CTX_Q1, "", "My own note. #influence", "",
+		"> [!context] Context", "> Lord Henry Wotton flatters Dorian Gray.", ">", "> **Linked:** [[#^hl-b2|Youth is the one thing worth…]]: Both show his pull.", "", "^hl-a1", "",
+		CTX_Q2, "", "Second note.",
+	].join("\n");
+	const [a, b] = parseClips(body);
+	assert.equal(a.note, "My own note.");
+	assert.deepEqual(a.tags, ["influence"]);
+	assert.equal(a.context, "Lord Henry Wotton flatters Dorian Gray. Linked: Youth is the one thing worth…: Both show his pull.");
+	assert.equal(a.blockId, "");
+	assert.equal(a.endLine, 9);
+	assert.equal(b.note, "Second note.");
+	assert.equal(b.context, "");
+});
+
+test("Obsi context as a line after the note", () => {
+	const body = [CTX_Q1, "", "My own note.", "", "**Context:** Lord Henry flatters Dorian. ^hl-a1", "", "**Linked:** [[#^hl-b2|Youth…]]: Both.", "", CTX_Q2].join("\n");
+	const [a, b] = parseClips(body);
+	assert.equal(a.note, "My own note.");
+	assert.equal(a.context, "Lord Henry flatters Dorian. Linked: Youth…: Both.");
+	assert.equal(a.blockId, "");
+	assert.ok(b);
+});
+
+test("Older apps put the context under the quote: the note after it is still the note", () => {
+	const boxed = [CTX_Q1, "", "> [!info] Context", "> Old words.", "", "^hl-a1", "", "My own note. #idea", "", CTX_Q2].join("\n");
+	const [a] = parseClips(boxed);
+	assert.equal(a.note, "My own note.");
+	assert.deepEqual(a.tags, ["idea"]);
+	assert.equal(a.context, "Old words.");
+	const lined = [CTX_Q1, "", "**Context:** Old words. ^hl-a1", "", "My own note.", "", CTX_Q2].join("\n");
+	const [c] = parseClips(lined);
+	assert.equal(c.note, "My own note.");
+	assert.equal(c.context, "Old words.");
+});
+
+test("The overview callout is not a clip", () => {
+	const body = ["> [!abstract] How these fit together", "> The highlights trace Dorian's fall in many words here.", "", CTX_Q1].join("\n");
+	assert.equal(parseClips(body).length, 1);
+});

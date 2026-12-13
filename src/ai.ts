@@ -44,6 +44,8 @@ export interface FindClip {
 	text: string;
 	source: string;
 	note?: string;
+	/** The context an Obsi app wrote for it. */
+	context?: string;
 }
 
 /** Cuts a list into even parts of at most n: 90 goes as 45 and 45, not 80 and 10. */
@@ -58,7 +60,7 @@ function evenParts<T>(list: T[], n: number): T[][] {
 function numbered(list: FindClip[], textCut: number, noteCut: number, words: string[] = []): string {
 	const flat = (t: string) => t.replace(/\s+/g, " ").trim();
 	return list
-		.map((c, i) => `${i + 1}. ${clipAround(flat(c.text), textCut, words)} (${cut(c.source, 40)})${c.note?.trim() ? " [note: " + clipAround(flat(c.note), noteCut, words) + "]" : ""}`)
+		.map((c, i) => `${i + 1}. ${clipAround(flat(c.text), textCut, words)} (${cut(c.source, 40)})${c.note?.trim() ? " [note: " + clipAround(flat(c.note), noteCut, words) + "]" : ""}${c.context?.trim() ? " [context: " + clipAround(flat(c.context), noteCut, words) + "]" : ""}`)
 		.join("\n");
 }
 

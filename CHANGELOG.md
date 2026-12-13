@@ -1,5 +1,13 @@
 # What's new
 
+## 0.13.0 (12 Dec 2026)
+
+**Clips reads the context the Obsi apps write, and finds clips by it.**
+
+- ObsiRead, ObsiTube and ObsiLearn can add a context under a highlight, written by AI. Clips now keeps it apart from your own note. Before, a context box hid your note and tags from Clips.
+- Search, meaning search and "Search deeper with AI" look at the context too. A short quote is now found by the names and the topic around it.
+- A card shows the context in small grey text under your note.
+
 ## 0.12.0 (11 Dec 2026)
 
 **The library fills the page with cards, like a Bases cards view.**

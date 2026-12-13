@@ -121,6 +121,7 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	};
 	showText(false);
 	const note = p.note.trim();
+	const context = (p.context ?? "").trim();
 	if (o.props) {
 		// As a Bases card: each detail is a property, its name in small grey letters over its value.
 		const prop = (name: string, cls = "") => {
@@ -129,6 +130,7 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 			return el.createDiv({ cls: "oc-prop-line" });
 		};
 		if (note && !o.compact) prop("my note", "oc-prop-note").setText(note);
+		if (context && !o.compact) prop("context", "oc-prop-context").setText(context);
 		const src = prop(c.kind === "video" ? "video" : c.kind === "article" ? "article" : "source", "oc-prop-src");
 		setIcon(src.createSpan({ cls: "oc-src-icon" }), kindIcon(c.kind));
 		src.createSpan({ cls: "oc-src-name", text: c.source + (p.where ? " · " + p.where : "") });
@@ -153,6 +155,7 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 		card.title = "Clipped " + new Date(c.clipped).toLocaleDateString();
 	}
 	if (note && !o.compact && !o.props) main.createDiv({ cls: "oc-note", text: note });
+	if (context && !o.compact && !o.quiet && !o.props) main.createDiv({ cls: "oc-context", text: context });
 
 	const meta = o.props ? createDiv() : main.createDiv({ cls: "oc-meta" });
 	if (!o.here) {

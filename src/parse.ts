@@ -7,6 +7,9 @@
 // - Readest:               > [!readest-highlight|yellow] [Page 3](link)  with > [!readest-note] after, or a nested > > [!note]
 // - Readest (older):       - text   *page 15*   **Note:** …        under a Highlights heading
 // - Any note:              > [!quote] callouts, and ==marked text== inside a paragraph
+//
+// The Obsi apps can add a context to a quote, written by AI: a > [!context] callout (> [!info] Context in older
+// versions) or a **Context:** line, then **Linked:** and a ^hl- id. It goes in `context`, never in `note`.
 
 export type ClipFormat = "obsi" | "obsiread" | "bible" | "readest" | "readest-old" | "quote" | "mark";
 
@@ -16,6 +19,8 @@ export interface ParsedClip {
 	where: string;
 	link: string;
 	note: string;
+	/** What is going on around it, written by AI in an Obsi app, with its links. "" when it has none. */
+	context: string;
 	tags: string[];
 	/** First and last line of the clip in the note, counted from 0. */
 	line: number;
@@ -88,6 +93,46 @@ function takeTags(s: string): { rest: string; tags: string[] } {
 function takeBlockId(s: string): { rest: string; id: string } {
 	const m = BLOCK_ID.exec(s);
 	return m ? { rest: s.slice(0, m.index), id: m[1] } : { rest: s, id: "" };
+}
+
+/** A line that starts an Obsi context callout: > [!context], or > [!info] Context from older versions. */
+const CONTEXT_CALLOUT = /^>\s?\[!(?:context|info\]\s*Context)\b/i;
+/** A line that is part of an Obsi context written as text, or its block id. */
+const CONTEXT_LINE = /^\s*(?:\*\*(?:Context|Linked):\*\*|\^hl-[a-z0-9]+\s*$)/i;
+
+/** The words of a context: no labels, no ^hl- ids, links as their names. */
+function contextWords(lines: string[]): string {
+	return cleanText(
+		lines
+			.map((l) => l.replace(/^>\s?/, "").replace(/^\[![^\]]*\][+-]?\s*(Context)?\s*/i, "").replace(/\*\*(Context|Linked):\*\*\s*/gi, (_m, w: string) => (w.toLowerCase() === "linked" ? "Linked: " : "")).replace(/\s?\^hl-[a-z0-9]+\s*$/i, ""))
+			.join(" "),
+	);
+}
+
+/**
+ * A context block starting at line [at], after any blank lines: a context callout (and the ^hl- line after it) or
+ * **Context:** / **Linked:** lines. Null when there is none.
+ */
+function contextAt(lines: string[], at: number): { lines: string[]; end: number } | null {
+	let j = at;
+	while (j < lines.length && lines[j].trim() === "") j++;
+	if (j >= lines.length) return null;
+	const got: string[] = [];
+	let end = j - 1;
+	if (CONTEXT_CALLOUT.test(lines[j])) {
+		while (j < lines.length && /^>/.test(lines[j])) got.push(lines[j++]);
+		end = j - 1;
+	}
+	// Text-style lines, or the ^hl- id after a callout.
+	for (;;) {
+		let k = end + 1;
+		while (k < lines.length && lines[k].trim() === "") k++;
+		if (k < lines.length && CONTEXT_LINE.test(lines[k])) {
+			got.push(lines[k]);
+			end = k;
+		} else break;
+	}
+	return got.length ? { lines: got, end } : null;
 }
 
 export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] {
@@ -239,7 +284,15 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 
 			// Obsi apps write the person's note as the paragraph(s) after the quote, then the tags.
 			let note = noteLines.join("\n");
+			const context: string[] = [];
 			if (format === "obsi" || format === "obsiread" || format === "bible") {
+				// Older versions put the context right under the quote, before the note.
+				const early = contextAt(lines, i);
+				if (early) {
+					context.push(...early.lines);
+					end = early.end;
+					i = early.end + 1;
+				}
 				let j = i;
 				while (j < lines.length && lines[j].trim() === "") j++;
 				const para: string[] = [];
@@ -248,6 +301,15 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 					while (k < lines.length) {
 						const l = lines[k];
 						if (/^(>|#{1,6}\s|- \[\d|---\s*$|\s*```)/.test(l)) break;
+						if (CONTEXT_LINE.test(l)) {
+							// A context line in the note's place belongs to the context, and so does what follows it.
+							const c = contextAt(lines, k);
+							if (c) {
+								context.push(...c.lines);
+								k = c.end + 1;
+								continue;
+							}
+						}
 						if (l.trim() === "") {
 							// A blank line ends the note unless more note text follows before the next clip.
 							let n = k;
@@ -270,6 +332,13 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 					while (end > start && lines[end].trim() === "") end--;
 					i = k;
 				}
+				// Today's apps put the context after the note.
+				const late = contextAt(lines, i);
+				if (late) {
+					context.push(...late.lines);
+					end = late.end;
+					i = late.end + 1;
+				}
 			}
 			if (!blockId && i < lines.length) {
 				const own = /^\^([A-Za-z0-9-]+)\s*$/.exec(lines[i]);
@@ -279,7 +348,7 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 					i++;
 				}
 			}
-			push({ text, color, where, link, note, tags: [...new Set(tags)], line: start, endLine: end, blockId, format });
+			push({ text, color, where, link, note, context: contextWords(context), tags: [...new Set(tags)], line: start, endLine: end, blockId, format });
 			continue;
 		}
 
@@ -304,7 +373,7 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 				i++;
 			}
 			const tb = takeBlockId(textLines.join("\n"));
-			push({ text: tb.rest, color: "", where, link: "", note, tags: [], line: start, endLine: i - 1, blockId: tb.id, format: "readest-old" });
+			push({ text: tb.rest, color: "", where, link: "", note, context: "", tags: [], line: start, endLine: i - 1, blockId: tb.id, format: "readest-old" });
 			continue;
 		}
 
@@ -312,7 +381,7 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			const found = line.match(/==[^=\n]+==/g);
 			if (found) {
 				const tb = takeBlockId(line);
-				for (const m of found) push({ text: m, color: colorOf(m), where: "", link: "", note: "", tags: [], line: i, endLine: i, blockId: tb.id, format: "mark" });
+				for (const m of found) push({ text: m, color: colorOf(m), where: "", link: "", note: "", context: "", tags: [], line: i, endLine: i, blockId: tb.id, format: "mark" });
 			}
 		}
 		i++;

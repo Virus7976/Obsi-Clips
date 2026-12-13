@@ -25,6 +25,8 @@ export interface Place {
 	link: string;
 	color: string;
 	note: string;
+	/** The context an Obsi app wrote for it with AI, links included. "" when it has none. */
+	context?: string;
 	tags: string[];
 	writtenOver: boolean;
 }
@@ -173,7 +175,7 @@ export interface Hit {
 
 /** The clip's searchable text: the clip itself first (its ranges are used to mark matches), then the rest. */
 export function haystack(c: Clip): string {
-	return [c.text, c.places[0]?.note ?? "", c.source, c.author, c.tags.map((t) => "#" + t).join(" "), c.places[0]?.where ?? ""].join("\n");
+	return [c.text, c.places[0]?.note ?? "", c.places[0]?.context ?? "", c.source, c.author, c.tags.map((t) => "#" + t).join(" "), c.places[0]?.where ?? ""].join("\n");
 }
 
 function matchesStateFilters(c: Clip, s: ClipState | undefined, q: Query, is: string[], now: number): boolean {

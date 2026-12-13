@@ -181,7 +181,7 @@ export class ClipStore extends Events {
 			for (const p of fc.parsed) {
 				const norm = normalize(p.text);
 				const id = hashId(norm);
-				const place: Place = { path, line: p.line, endLine: p.endLine, blockId: p.blockId, format: p.format, where: p.where, link: p.link, color: p.color, note: p.note, tags: p.tags, writtenOver: fc.writtenOver };
+				const place: Place = { path, line: p.line, endLine: p.endLine, blockId: p.blockId, format: p.format, where: p.where, link: p.link, color: p.color, note: p.note, context: p.context, tags: p.tags, writtenOver: fc.writtenOver };
 				let c = byId.get(id);
 				if (!c) {
 					c = { id, text: p.text, norm, places: [], kind: fc.meta.kind, source: fc.meta.title, author: fc.meta.author, url: fc.meta.url, clipped: fc.meta.clipped, tags: [], words: [], uses: [] };
@@ -220,7 +220,7 @@ export class ClipStore extends Events {
 			const all = new Map<string, string>();
 			for (const t of [...c.tags, ...own]) if (!all.has(t.toLowerCase())) all.set(t.toLowerCase(), t);
 			c.tags = [...all.values()];
-			c.words = keywords(c.text + " " + c.places.map((p) => p.note).join(" "));
+			c.words = keywords(c.text + " " + c.places.map((p) => p.note + " " + (p.context ?? "")).join(" "));
 			c.uses = this.byId.get(c.id)?.uses ?? [];
 		}
 		this.byId = byId;

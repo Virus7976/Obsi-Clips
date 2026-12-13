@@ -33,6 +33,8 @@ export interface Near {
 
 interface Vec {
 	text: string;
+	/** Your note and the context, as they were when the meaning was made. */
+	more: string;
 	tags: string[];
 	v: Int8Array | null;
 }
@@ -183,10 +185,12 @@ export class MeaningIndex extends Events {
 	/** The clip's meaning, made once and made again only when its words or tags change. */
 	private vector(c: Clip): Int8Array | null {
 		const have = this.vecs.get(c.id);
-		if (have && have.text === c.text && sameList(have.tags, c.tags)) return have.v;
-		const f = this.model?.embed(c.text + "\n" + c.tags.join(" "));
+		// The clip first, then your note and the context an Obsi app wrote, so a search by topic finds a short quote.
+		const more = [c.places[0]?.note ?? "", c.places[0]?.context ?? ""].join("\n").trim();
+		if (have && have.text === c.text && have.more === more && sameList(have.tags, c.tags)) return have.v;
+		const f = this.model?.embed(c.text + "\n" + more + "\n" + c.tags.join(" "));
 		const v = f ? toBytes(f) : null;
-		this.vecs.set(c.id, { text: c.text, tags: c.tags, v });
+		this.vecs.set(c.id, { text: c.text, more, tags: c.tags, v });
 		return v;
 	}
 
