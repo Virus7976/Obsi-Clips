@@ -241,3 +241,22 @@ test("The overview callout is not a clip", () => {
 	const body = ["> [!abstract] How these fit together", "> The highlights trace Dorian's fall in many words here.", "", CTX_Q1].join("\n");
 	assert.equal(parseClips(body).length, 1);
 });
+
+test("A context box headed by a few words keeps them as its first sentence", () => {
+	const body = [
+		CTX_Q1, "", "My own note.", "",
+		"> [!context] Winston breaks up with Julia", "> They part in the shop.", "", "^hl-a1", "",
+		CTX_Q2,
+	].join("\n");
+	const [a, b] = parseClips(body);
+	assert.equal(a.note, "My own note.");
+	assert.equal(a.context, "Winston breaks up with Julia. They part in the shop.");
+	assert.ok(b);
+});
+
+test("A context line headed by a few words keeps them too", () => {
+	const body = [CTX_Q1, "", "My own note.", "", "**Context:** **Winston breaks up with Julia.** They part. ^hl-a1", "", CTX_Q2].join("\n");
+	const [a] = parseClips(body);
+	assert.equal(a.note, "My own note.");
+	assert.equal(a.context, "Winston breaks up with Julia. They part.");
+});

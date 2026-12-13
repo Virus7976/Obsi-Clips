@@ -104,7 +104,7 @@ const CONTEXT_LINE = /^\s*(?:\*\*(?:Context|Linked):\*\*|\^hl-[a-z0-9]+\s*$)/i;
 function contextWords(lines: string[]): string {
 	return cleanText(
 		lines
-			.map((l) => l.replace(/^>\s?/, "").replace(/^\[![^\]]*\][+-]?\s*(Context)?\s*/i, "").replace(/\*\*(Context|Linked):\*\*\s*/gi, (_m, w: string) => (w.toLowerCase() === "linked" ? "Linked: " : "")).replace(/\s?\^hl-[a-z0-9]+\s*$/i, ""))
+			.map((l) => l.replace(/^>\s?/, "").replace(/^\[![^\]]*\][+-]?\s*(.*)$/i, (_m, t: string) => (t.trim() && t.trim().toLowerCase() !== "context" ? t.trim().replace(/[.\s]+$/, "") + "." : "")).replace(/\*\*(Context|Linked):\*\*\s*/gi, (_m, w: string) => (w.toLowerCase() === "linked" ? "Linked: " : "")).replace(/\s?\^hl-[a-z0-9]+\s*$/i, ""))
 			.join(" "),
 	);
 }

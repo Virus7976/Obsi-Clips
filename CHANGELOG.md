@@ -1,5 +1,11 @@
 # What's new
 
+## 0.14.0 (13 Dec 2026)
+
+**Clips reads the few words that head a context.**
+
+- The Obsi apps now head each context with a few words, like "Winston breaks up with Julia". Clips keeps them as the first sentence of the context, so search finds them and the card shows them.
+
 ## 0.13.0 (12 Dec 2026)
 
 **Clips reads the context the Obsi apps write, and finds clips by it.**
