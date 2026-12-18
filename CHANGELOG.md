@@ -1,5 +1,13 @@
 # What's new
 
+## 0.15.1 (17 Dec 2026)
+
+**The part picker shows the whole clip beside the list.**
+
+- A viewer to the right of the sentences shows all of the clip as one text. It scrolls with you.
+- The sentence you are on is underlined there. The sentences you pick are highlighted, as in a note.
+- Highlights use Obsidian 1.15's highlight colour again. Before, they showed no colour.
+
 ## 0.15.0 (17 Dec 2026)
 
 **Pick the words you want, and the way they go in.**

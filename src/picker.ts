@@ -9,6 +9,8 @@ import { sentences } from "./ways";
 
 export class PartPicker extends Modal {
 	private rows: HTMLElement[] = [];
+	/** The same sentences in the viewer beside the list, as one flowing text. */
+	private marks: HTMLElement[] = [];
 	private parts: string[] = [];
 	private ticked = new Set<number>();
 	private at = 0;
@@ -35,7 +37,9 @@ export class PartPicker extends Modal {
 		if (this.place.where) head.createSpan({ cls: "oc-pick-where", text: this.place.where });
 		head.createSpan({ cls: "oc-pick-count" });
 
-		const results = el.createDiv({ cls: "prompt-results oc-pick-rows", attr: { role: "listbox", "aria-multiselectable": "true" } });
+		const body = el.createDiv({ cls: "oc-pick-body" });
+		const results = body.createDiv({ cls: "prompt-results oc-pick-rows", attr: { role: "listbox", "aria-multiselectable": "true" } });
+		const viewer = body.createDiv({ cls: "oc-pick-viewer", attr: { "aria-hidden": "true" } });
 		this.parts = sentences(c.text);
 		this.parts.forEach((s, i) => {
 			const row = results.createDiv({ cls: "suggestion-item mod-complex oc-pick-row", attr: { role: "option", "aria-selected": "false" } });
@@ -48,6 +52,11 @@ export class PartPicker extends Modal {
 				this.toggle(i);
 			});
 			this.rows.push(row);
+			if (i) viewer.appendText(" ");
+			const mark = viewer.createSpan({ cls: "oc-pick-mark", text: s });
+			mark.addEventListener("mouseenter", () => this.move(i));
+			mark.addEventListener("click", () => this.toggle(i));
+			this.marks.push(mark);
 		});
 
 		const keys = el.createDiv({ cls: "prompt-instructions" });
@@ -102,7 +111,19 @@ export class PartPicker extends Modal {
 		if (!this.rows.length) return;
 		this.at = Math.max(0, Math.min(this.rows.length - 1, i));
 		this.rows.forEach((r, n) => r.toggleClass("is-selected", n === this.at));
+		this.marks.forEach((m, n) => m.toggleClass("is-selected", n === this.at));
 		if (scroll) this.rows[this.at].scrollIntoView({ block: "nearest" });
+		this.keepInView(this.marks[this.at]);
+	}
+
+	/** Scrolls the viewer so the sentence you are on stays near its middle. */
+	private keepInView(mark: HTMLElement | undefined) {
+		const box = mark?.parentElement;
+		if (!mark || !box) return;
+		const b = box.getBoundingClientRect();
+		const r = mark.getBoundingClientRect();
+		const third = b.height / 3;
+		if (r.top < b.top + third || r.bottom > b.bottom - third) box.scrollTop += r.top + r.height / 2 - (b.top + b.height / 2);
 	}
 
 	/** Shift+move: ticks every sentence from where the run started to the new one. */
@@ -136,6 +157,7 @@ export class PartPicker extends Modal {
 		this.rows.forEach((r, i) => {
 			r.toggleClass("is-picked", this.ticked.has(i));
 			r.setAttr("aria-selected", String(this.ticked.has(i)));
+			this.marks[i]?.toggleClass("is-picked", this.ticked.has(i));
 		});
 		this.count();
 	}

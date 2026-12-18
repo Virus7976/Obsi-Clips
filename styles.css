@@ -1074,3 +1074,27 @@ a.oc-ai-keylink.is-hidden { display: none; }
 /* Side bar: like Obsidian's Search, a match has no buttons on it. A click opens the picker; right-click has the rest. */
 .oc-panel .oc-card .oc-actions { display: none; }
 .is-mobile .oc-pick .oc-pick-way { padding: var(--size-4-2) var(--size-4-3); min-height: 44px; display: flex; align-items: center; border-radius: var(--radius-s); background: var(--background-secondary); }
+
+/* Part picker: the list on the left, the whole clip on the right, scrolling with you. */
+.oc-pick.prompt:has(.oc-pick-viewer) { width: min(1100px, 94vw); max-width: none; }
+.oc-pick .oc-pick-body { display: flex; min-height: 0; }
+.oc-pick .oc-pick-body > .oc-pick-rows { flex: 1 1 50%; min-width: 0; }
+.oc-pick .oc-pick-viewer {
+	flex: 1 1 50%;
+	min-width: 0;
+	max-height: min(60vh, 520px);
+	overflow-y: auto;
+	padding: var(--size-4-3) var(--size-4-5);
+	border-left: 1px solid var(--background-modifier-border);
+	font-family: var(--font-text);
+	font-size: var(--font-ui-medium);
+	line-height: var(--line-height-normal);
+	color: var(--text-muted);
+	scroll-behavior: smooth;
+}
+.oc-pick .oc-pick-mark { border-radius: var(--radius-s); cursor: var(--cursor); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* Where you are: underlined, in full colour. */
+.oc-pick .oc-pick-mark.is-selected { color: var(--text-normal); text-decoration: underline; text-decoration-color: var(--interactive-accent); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+/* What you picked: marked as ==highlights== are in a note. */
+.oc-pick .oc-pick-mark.is-picked { color: var(--text-normal); background-color: var(--highlight-background, var(--text-highlight-bg)); }
+.is-mobile .oc-pick .oc-pick-viewer { display: none; }
