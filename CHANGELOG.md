@@ -5,7 +5,7 @@
 **The part picker shows the whole clip beside the list.**
 
 - A viewer to the right of the sentences shows all of the clip as one text. It scrolls with you.
-- The sentence you are on is underlined there. The sentences you pick are highlighted, as in a note.
+- The sentence you are on has a soft grey mark there. The sentences you pick are highlighted, as in a note, and a run of them reads as one highlight.
 - Highlights use Obsidian 1.15's highlight colour again. Before, they showed no colour.
 
 ## 0.15.0 (17 Dec 2026)

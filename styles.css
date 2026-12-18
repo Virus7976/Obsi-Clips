@@ -1088,13 +1088,15 @@ a.oc-ai-keylink.is-hidden { display: none; }
 	border-left: 1px solid var(--background-modifier-border);
 	font-family: var(--font-text);
 	font-size: var(--font-ui-medium);
-	line-height: var(--line-height-normal);
-	color: var(--text-muted);
+	line-height: 1.7;
+	color: var(--text-normal);
 	scroll-behavior: smooth;
 }
-.oc-pick .oc-pick-mark { border-radius: var(--radius-s); cursor: var(--cursor); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-/* Where you are: underlined, in full colour. */
-.oc-pick .oc-pick-mark.is-selected { color: var(--text-normal); text-decoration: underline; text-decoration-color: var(--interactive-accent); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.oc-pick .oc-pick-mark { cursor: var(--cursor); box-decoration-break: clone; -webkit-box-decoration-break: clone; transition: background-color 80ms ease-out; }
+/* Where you are: a soft grey mark, as a hovered row. */
+.oc-pick .oc-pick-mark.is-selected { background-color: var(--background-modifier-hover); }
 /* What you picked: marked as ==highlights== are in a note. */
 .oc-pick .oc-pick-mark.is-picked { color: var(--text-normal); background-color: var(--highlight-background, var(--text-highlight-bg)); }
+/* Once something is picked, what stays out is quieter, as in the list. */
+.oc-pick .oc-pick-viewer:has(.is-picked) .oc-pick-mark:not(.is-picked) { color: var(--text-muted); }
 .is-mobile .oc-pick .oc-pick-viewer { display: none; }

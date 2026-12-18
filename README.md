@@ -68,7 +68,7 @@ Enter on any clip (in search, the side bar or the library) opens the part picker
 
 ![The part picker](docs/media/part-picker.png)
 
-- `j` `k` or the arrow keys move. The whole clip shows beside the list and scrolls with you: where you are is underlined, what you pick is highlighted. `Space` picks a sentence. `Shift` with an arrow picks a run of them. `a` picks all.
+- `j` `k` or the arrow keys move. The whole clip shows beside the list and scrolls with you: where you are has a grey mark, what you pick is highlighted. `Space` picks a sentence. `Shift` with an arrow picks a run of them. `a` picks all.
 - Or select any words with the mouse. What you select wins.
 - Pick nothing to put in all of it.
 - **Enter** puts it in the default way. A **number** puts it in that way once: `2` quote, `3` inline quote, `4` footnote and so on.

@@ -52,8 +52,8 @@ export class PartPicker extends Modal {
 				this.toggle(i);
 			});
 			this.rows.push(row);
-			if (i) viewer.appendText(" ");
-			const mark = viewer.createSpan({ cls: "oc-pick-mark", text: s });
+			// The space goes inside the sentence, so a run of picked sentences reads as one highlight.
+			const mark = viewer.createSpan({ cls: "oc-pick-mark", text: i < this.parts.length - 1 ? s + " " : s });
 			mark.addEventListener("mouseenter", () => this.move(i));
 			mark.addEventListener("click", () => this.toggle(i));
 			this.marks.push(mark);
