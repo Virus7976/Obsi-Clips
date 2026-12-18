@@ -1,38 +1,101 @@
 // Putting a clip into a note: the text to insert, block ids, and which note gets it.
 import { MarkdownView, Notice, TFile, type App, type Editor, type WorkspaceLeaf } from "obsidian";
 import type { Clip, Place } from "./model";
-import type { InsertFormat, Settings } from "./settings";
-
+import type { Settings } from "./settings";
+import { addFootnote, fillTemplate, nextFootnote, pageOf, PRESET_WAYS, timeOf, usesField, type Way } from "./ways";
 /** The link to the place in the original (the video moment, the page), when there is one. */
 export function originalLink(p: Place, c: Clip): string {
 	if (p.link) return p.link;
 	return c.url;
 }
 
-/** "Stop using tomorrow · 15:35" as Markdown, linking the clip note and the moment. */
-function sourceLine(app: App, c: Clip, p: Place, fromPath: string, s: Settings): string {
-	const f = app.vault.getFileByPath(p.path);
-	const link = f ? app.fileManager.generateMarkdownLink(f, fromPath, undefined, c.source) : c.source;
-	const bits = [link];
-	if (s.insertWhere && p.where) {
-		const url = originalLink(p, c);
-		bits.push(url && /^[a-z][a-z0-9+.-]*:/i.test(url) ? `[${p.where}](${url.replace(/\)/g, "%29").replace(/ /g, "%20")})` : p.where);
-	}
-	return bits.join(" · ");
+/** The way with this id, else the default way, else the first. */
+export function wayById(s: Settings, id?: string): Way {
+	return s.ways.find((w) => w.id === id) ?? s.ways.find((w) => w.id === s.defaultWay) ?? s.ways[0] ?? PRESET_WAYS[0];
 }
 
-/** The Markdown for a clip in the chosen format. Embed needs a block id, so it is made by putIn. */
-export function formatClip(app: App, c: Clip, how: Exclude<InsertFormat, "embed">, fromPath: string, s: Settings, p = c.places[0]): string {
-	const text = c.text.trim();
-	const note = s.insertNote ? p.note.trim() : "";
-	if (how === "plain") {
-		const out = `${text} (${sourceLine(app, c, p, fromPath, s)})`;
-		return note ? out + "\n\n" + note : out;
+/** What a way gives: the text for the cursor, and for a footnote the line for the end of the note. */
+export interface WayText {
+	text: string;
+	footnote: string;
+	inline: boolean;
+}
+
+/** "YYYY-MM-DD" for today, in local time. */
+function today(): string {
+	const d = new Date();
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * The Markdown for a clip put in one way. `part` is the words picked in the part picker ("" = all of it).
+ * `body` is the note it goes into, for the footnote number. A way with an embed and a picked part
+ * quotes the part and links the whole highlight, since Obsidian can only embed a whole block.
+ */
+export async function wayText(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p = c.places[0], part = "", body = ""): Promise<WayText> {
+	const w = partWay(c, way, s, part);
+	const id = usesField(w, "blocklink") || usesField(w, "embed") ? await ensureBlockId(app, p) : p.blockId;
+	return fillWay(app, c, w, fromPath, s, p, part, body, id);
+}
+
+/** True when the picked words are all of the clip. */
+function isWhole(c: Clip, part: string): boolean {
+	return !part.trim() || part.replace(/\s+/g, " ").trim() === c.text.replace(/\s+/g, " ").trim();
+}
+
+/** An embed of a part is not possible: the part is quoted instead, with a link to the whole highlight. */
+function partWay(c: Clip, way: Way, s: Settings, part: string): Way {
+	if (isWhole(c, part) || !usesField(way, "embed")) return way;
+	const q = s.ways.find((x) => x.id === "quote" && !usesField(x, "embed")) ?? PRESET_WAYS[1];
+	// The link goes to the whole highlight, so the part can be read in its place.
+	return { ...q, inline: false, template: q.template.replace(/\{\{\s*link\s*\}\}/gi, "{{blocklink}}") };
+}
+
+/** The same with no file change: a way that needs a new block id links the note instead. For drag and drop. */
+export function wayTextNow(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p = c.places[0]): string {
+	const t = fillWay(app, c, way, fromPath, s, p, "", "", p.blockId || null);
+	return t.footnote ? t.text + "\n\n" + t.footnote : t.text;
+}
+
+function fillWay(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p: Place, part: string, body: string, id: string | null): WayText {
+	let w = way;
+	const whole = isWhole(c, part);
+	const f = app.vault.getFileByPath(p.path);
+	const url = originalLink(p, c);
+	const isUrl = !!url && /^[a-z][a-z0-9+.-]*:/i.test(url);
+	const fields: Record<string, string> = {
+		text: whole ? c.text : part,
+		source: c.source,
+		author: c.author,
+		where: p.where,
+		wherelink: p.where && isUrl ? `[${p.where}](${url.replace(/\)/g, "%29").replace(/ /g, "%20")})` : p.where,
+		page: pageOf(p.where),
+		time: timeOf(p.where),
+		url,
+		note: p.note,
+		tags: c.tags.map((t) => "#" + t).join(" "),
+		date: today(),
+		fn: String(nextFootnote(body)),
+	};
+	fields.linktext = fillTemplate(s.linkText || "{{source}}", fields).replace(/\n/g, " ").replace(/[[\]|]/g, "") || c.source;
+	const link = (sub?: string) => (f ? app.fileManager.generateMarkdownLink(f, fromPath, sub, fields.linktext) : fields.linktext);
+	fields.link = link(p.blockId ? "#^" + p.blockId : undefined);
+	fields.blocklink = link(id ? "#^" + id : undefined);
+	if (usesField(w, "embed")) {
+		if (id && f) fields.embed = "!" + app.fileManager.generateMarkdownLink(f, fromPath, "#^" + id);
+		else {
+			new Notice("This clip's note is written over by its app, so it is put in as a quote instead.");
+			w = PRESET_WAYS[1];
+		}
 	}
-	const type = (s.calloutType || "quote").trim();
-	const lines = [`> [!${type}] ${sourceLine(app, c, p, fromPath, s)}`, ...text.split("\n").map((l) => "> " + l)];
-	if (note) lines.push(">", ...note.split("\n").map((l) => "> *" + l.trim() + "*"));
-	return lines.join("\n");
+	if (w.inline) fields.text = fields.text.replace(/\s*\n\s*/g, " ");
+	return { text: fillTemplate(w.template, fields).replace(/^\n+|\s+$/g, ""), footnote: w.footnote ? fillTemplate(w.footnote, fields).trim() : "", inline: !!w.inline };
+}
+
+/** One way as plain text, for copying and dragging: a footnote's line comes after a blank line. */
+export async function wayString(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p = c.places[0], part = ""): Promise<string> {
+	const t = await wayText(app, c, way, fromPath, s, p, part, "");
+	return t.footnote ? t.text + "\n\n" + t.footnote : t.text;
 }
 
 /** A short random block id that is not already in the note. */
@@ -73,16 +136,26 @@ export async function ensureBlockId(app: App, p: Place): Promise<string | null> 
 	return id;
 }
 
-/** The Markdown for any format, adding a block id first for an embed. Falls back to a quote when it cannot. */
-export async function textFor(app: App, c: Clip, how: InsertFormat, fromPath: string, s: Settings, p = c.places[0]): Promise<string> {
-	if (how !== "embed") return formatClip(app, c, how, fromPath, s, p);
-	const id = await ensureBlockId(app, p);
-	const f = app.vault.getFileByPath(p.path);
-	if (!id || !f) {
-		new Notice("This clip's note is written over by its app, so it is put in as a quote instead.");
-		return formatClip(app, c, "quote", fromPath, s, p);
+/** Puts a way's text in an editor: inline at the cursor or on lines of its own, and a footnote line at the end. */
+export function putInEditor(editor: Editor, t: WayText): void {
+	if (t.inline) {
+		const cur = editor.getCursor("to");
+		const line = editor.getLine(cur.line);
+		const before = line.slice(0, cur.ch);
+		const after = line.slice(cur.ch);
+		const text = (before && !/\s$/.test(before) ? " " : "") + t.text + (after && !/^[\s.,;:!?)]/.test(after) ? " " : "");
+		editor.replaceRange(text, cur);
+		editor.setCursor({ line: cur.line, ch: cur.ch + text.length });
+	} else insertAtCursor(editor, t.text);
+	if (t.footnote) {
+		const cursor = editor.getCursor();
+		const body = editor.getValue();
+		const next = addFootnote(body, t.footnote);
+		const keep = body.replace(/\s+$/, "").length;
+		editor.replaceRange(next.slice(keep), editor.offsetToPos(keep), editor.offsetToPos(body.length));
+		editor.setCursor(cursor);
 	}
-	return "!" + app.fileManager.generateMarkdownLink(f, fromPath, "#^" + id);
+	editor.focus();
 }
 
 /** Puts text at the cursor on its own lines, with a blank line around it, and moves the cursor after it. */
@@ -135,7 +208,7 @@ export class Target {
 	}
 
 	/** Puts a clip into the target note at its cursor, then shows that note. Returns false with a notice if no note. */
-	async put(c: Clip, how: InsertFormat, s: Settings, p = c.places[0]): Promise<boolean> {
+	async put(c: Clip, way: Way, s: Settings, p = c.places[0], part = ""): Promise<boolean> {
 		const view = this.view();
 		if (!view?.file) {
 			new Notice("Open a note first, then put the clip in.");
@@ -145,10 +218,17 @@ export class Target {
 			new Notice("This clip is already in this note.");
 			return false;
 		}
-		const text = await textFor(this.app, c, how, view.file.path, s, p);
-		if (view.getMode() === "preview") {
-			await this.app.vault.process(view.file, (body) => body.replace(/\s*$/, "") + "\n\n" + text + "\n");
-		} else insertAtCursor(view.editor, text);
+		const source = view.getMode() === "source";
+		const body = source ? view.editor.getValue() : await this.app.vault.read(view.file);
+		const t = await wayText(this.app, c, way, view.file.path, s, p, part, body);
+		if (!source) {
+			await this.app.vault.process(view.file, (b) => {
+				const out = b.replace(/\s*$/, "") + "\n\n" + t.text + "\n";
+				return t.footnote ? addFootnote(out, t.footnote) : out;
+			});
+		} else {
+			putInEditor(view.editor, t);
+		}
 		await this.app.workspace.revealLeaf(view.leaf);
 		return true;
 	}

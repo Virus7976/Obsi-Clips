@@ -12,13 +12,12 @@ import { clip as cut, plural } from "./text";
 // ---------------------------------------------------------------------------
 
 /**
- * Search every clip like the quick switcher and put one in the note. Enter puts it in as a quote,
- * Shift+Enter as an embed, Ctrl/Cmd+Enter copies it.
+ * Search every clip like the quick switcher. Enter opens the part picker, Shift+Enter puts all of it in at once,
+ * Ctrl/Cmd+Enter copies it.
  */
 export class ClipSuggest extends SuggestModal<Hit> {
 	constructor(
 		private plugin: ClipsPlugin,
-		private onPick?: (c: Clip, how: "quote" | "embed" | "copy") => void,
 		private initial = "",
 	) {
 		super(plugin.app);
@@ -26,11 +25,11 @@ export class ClipSuggest extends SuggestModal<Hit> {
 		this.setPlaceholder("Search clips, #tag, is:unused");
 		this.limit = 80;
 		this.setInstructions([
-			{ command: "↵", purpose: "put in" },
-			{ command: "shift ↵", purpose: "embed" },
+			{ command: "↵", purpose: plugin.settings.enterPicks ? "pick words" : "put in" },
+			{ command: "shift ↵", purpose: "put all in" },
 			{ command: Platform.isMacOS ? "cmd ↵" : "ctrl ↵", purpose: "copy" },
 		]);
-		this.scope.register(["Shift"], "Enter", (e) => this.pickWith(e, "embed"));
+		this.scope.register(["Shift"], "Enter", (e) => this.pickWith(e, "all"));
 		this.scope.register(["Mod"], "Enter", (e) => this.pickWith(e, "copy"));
 		// With no search, the clips that fit the open note come first.
 		const f = plugin.target.file();
@@ -54,20 +53,15 @@ export class ClipSuggest extends SuggestModal<Hit> {
 		}
 	}
 
-	private pickWith(e: KeyboardEvent, how: "embed" | "copy") {
+	private pickWith(e: KeyboardEvent, how: "all" | "copy") {
 		e.preventDefault();
 		const chooser = (this as unknown as { chooser?: { values?: Hit[]; selectedItem?: number } }).chooser;
 		const h = chooser?.values?.[chooser.selectedItem ?? 0];
 		if (!h) return false;
 		this.close();
-		this.choose(h.clip, how);
+		if (how === "copy") void this.plugin.copyClip(h.clip);
+		else void this.plugin.putClip(h.clip);
 		return false;
-	}
-
-	private choose(c: Clip, how: "quote" | "embed" | "copy") {
-		if (this.onPick) this.onPick(c, how);
-		else if (how === "copy") void this.plugin.copyClip(c, "quote");
-		else void this.plugin.putClip(c, how);
 	}
 
 	getSuggestions(query: string): Hit[] {
@@ -101,7 +95,7 @@ export class ClipSuggest extends SuggestModal<Hit> {
 	}
 
 	onChooseSuggestion(h: Hit) {
-		this.choose(h.clip, "quote");
+		this.plugin.pickPart(h.clip);
 	}
 }
 

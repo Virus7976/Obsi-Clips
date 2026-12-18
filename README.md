@@ -58,11 +58,43 @@ Run **Put a clip in**, or right-click in a note and pick **Put a clip here**. Be
 
 Select some text first to find clips like it. The picker searches with its two strongest words, and the clip goes in after your text, never over it.
 
-- **Enter** puts it in as a quote with a link back to where it came from.
-- **Shift+Enter** puts it in as an embed, so it stays linked to the clip.
+- **Enter** opens the part picker (below).
+- **Shift+Enter** puts all of the clip in at once.
 - **Ctrl+Enter** (Cmd on a Mac) copies it.
 
-A quote looks like this:
+### Pick the words and the way
+
+Enter on any clip (in search, the side bar or the library) opens the part picker. Click a clip in the side bar to open it too.
+
+![The part picker](docs/media/part-picker.png)
+
+- `j` `k` or the arrow keys move. `Space` picks a sentence. `Shift` with an arrow picks a run of them. `a` picks all.
+- Or select any words with the mouse. What you select wins.
+- Pick nothing to put in all of it.
+- **Enter** puts it in the default way. A **number** puts it in that way once: `2` quote, `3` inline quote, `4` footnote and so on.
+- **Ctrl+Enter** copies it instead.
+
+Sentences that are not next to each other are joined with "…".
+
+The ways Clips comes with:
+
+| Way | What it puts in |
+|---|---|
+| Quote callout | `> [!quote] [[Book]] · Page 4` then the words |
+| Quote | `> the words` then `> — [[Book]], Page 4` |
+| Inline quote | `“the words” ([[Book]], Page 4)` in the line you are writing |
+| Footnote | `“the words”[^1]` in your line, and `[^1]: [[Book]], Page 4, Author` at the end of the note. The number counts on from the footnotes already there. |
+| Embed | `![[Book#^id]]`, live from the book note. Part of a clip is quoted instead, with a link to the whole highlight: Obsidian can only embed a whole block. |
+| Link | `[[Book#^id\|Book]]` in your line |
+| Plain text | the words, then `([[Book]])` |
+
+![A footnote put in](docs/media/footnote.png)
+
+Every way is a template you can change in **Settings → Putting clips in**. Add your own, remove, reorder (the order gives the number keys), and pick the one Enter uses. Each way shows a preview with one of your clips. Fields: `{{text}}`, `{{link}}`, `{{blocklink}}`, `{{embed}}`, `{{linktext}}`, `{{source}}`, `{{author}}`, `{{where}}`, `{{wherelink}}`, `{{page}}`, `{{time}}`, `{{url}}`, `{{note}}`, `{{tags}}`, `{{date}}`, `{{fn}}`. A part in `{{#page}}…{{/page}}` shows only when the clip has a page.
+
+**Link text** sets how every link to a book reads, for example `{{source}}{{#page}}, p. {{page}}{{/page}}` gives `[[Meditations|Meditations, p. 12]]`.
+
+A quote callout looks like this:
 
 ```markdown
 > [!quote] [[Letters from a Stoic]] · Page 4
@@ -113,8 +145,8 @@ Use Clips without the mouse, in the side bar and the library. On by default. Tur
 | `gg` `G` | First or last clip |
 | `Ctrl+d` `Ctrl+u` | Down or up 5 clips |
 | `/` | Search |
-| `Enter` | In search: go to the first clip. On a clip: put it in your note. In the side bar: show the whole clip; `Ctrl+Enter` puts it in |
-| `Shift+Enter` | Put it in as an embed |
+| `Enter` | In search: go to the first clip. On a clip: open the part picker |
+| `Ctrl+Enter` | Put all of the clip in, the default way |
 | `y` `c` | Copy as a quote |
 | `o` | Open where it came from |
 | `s` | Star or unstar |
@@ -152,6 +184,16 @@ Open **Tidy clips** from the library's **⋯** menu, or from Settings, to find:
 
 Tidy never changes your notes by itself. It shows you the clip and opens the note.
 
+## Clip from the web
+
+Use Obsidian's free **Web Clipper** browser extension with the Clips template:
+
+1. In Clips settings, click **Web Clipper template**. It copies the template.
+2. In Web Clipper's settings, click **Import** and paste it. Or download [clips-web-clipper.json](web-clipper/clips-web-clipper.json) and drop it there.
+3. On a page, highlight with Web Clipper's highlighter, then clip with the **Clips** template.
+
+The note goes to `Obsi/Web`, next to the Obsi apps' notes. It has only your highlights, each as a clip, with the page's title, link and author. No full page. Write your own note under a highlight and it shows on the clip, as in ObsiRead. Selected text works too when you have no highlights.
+
 ## Clip formats it reads
 
 | From | What it looks like |
@@ -160,7 +202,8 @@ Tidy never changes your notes by itself. It shows you the clip and opens the not
 | ObsiRead | A `>` quote with a marked line and a link to the article |
 | Obsi Bible | A `### Book 4:23 · BSB · Yellow` heading with a `>` quote |
 | Readest | A list item with the highlight and `*page 12*`, and an optional `**Note:**` |
-| Web Clipper and others | Any `==marked==` text inside a paragraph or a quote |
+| Web Clipper (Clips template) | A `> ==marked==` quote per highlight, under a `source:` link. Your note is the paragraph after it. |
+| Any note | Any `==marked==` text inside a paragraph or a quote |
 
 Plain `>` quotes with no marks can count too. Turn on **Plain quotes count** in **Where clips are**.
 
@@ -228,7 +271,7 @@ While Obsidian may use the phone's model, the Obsi app shows a small notificatio
 ## Things to know
 
 - **Embeds add a block id.** Putting a clip in as an embed adds a short id like `^clip-abc123` to the end of that clip in its note. If an app writes that note again from scratch, it can remove the id and the embed breaks. Obsi Bible notes are written over by the app, so Clips puts Bible clips in as quotes, not embeds. **Tidy → Broken links** finds any embed that broke.
-- **The plugin never changes your clip notes**, except to add that block id when you choose an embed.
+- **The plugin never changes your clip notes**, except to add that block id when you choose an embed or a link to the highlight.
 - **No work in the background.** The first count reads your notes once, then keeps the result. After that, only a note you change is read again. **Count uses again** (in the library's **⋯** menu) reads every note again if a count ever looks wrong.
 - Star, archive and tags you add in the plugin are kept in the plugin's own data. Tags in your notes stay in your notes.
 
@@ -237,7 +280,7 @@ While Obsidian may use the phone's model, the Obsi app shows a small notificatio
 - **Library**: Full, Compact or Text only cards.
 - **Side bar**: card look, clips used in this note, clips at first, what Show more shows, the most clips listed, when it finds clips again, clips for drawings, and open on start.
 - **Where clips are**: the whole vault or only some folders, marked text, plain quotes, and the shortest clip to count.
-- **Putting clips in**: quote, embed or plain text, the callout type, and whether to add your note and where it came from.
+- **Putting clips in**: the way Enter uses, the part picker on or off, the link text, and the list of ways, each a template you can edit.
 - **Counting uses**: pasted text counts or not, folders to ignore, and the **Used 3×** marks.
 - **Meaning search**: get or remove the model, in search, in the side bar, how close, and other devices.
 - **AI**: set up, change or remove AI, find by meaning, and tag ideas. See above.

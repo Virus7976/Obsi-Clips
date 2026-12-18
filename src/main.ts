@@ -2,13 +2,15 @@ import { ItemView, MarkdownRenderer, MarkdownView, Menu, Notice, Platform, Plugi
 import CHANGELOG from "../CHANGELOG.md";
 import { Ai } from "./ai";
 import { badgeExtension, badgePostProcessor, redrawBadges } from "./badges";
-import { insertAtCursor, originalLink, Target, textFor, formatClip } from "./insert";
+import { originalLink, putInEditor, Target, wayById, wayString, wayText, wayTextNow } from "./insert";
 import { LIBRARY_VIEW, LibraryView } from "./library";
 import { ClipSuggest, SetupModal, TidyModal } from "./modals";
 import { type Clip, type Place, type Query } from "./model";
 import { PANEL_VIEW, PanelView } from "./panel";
 import { Relater } from "./relate";
-import { mergeData, PHONE_SECRET, type InsertFormat, type PluginData, type Settings } from "./settings";
+import { mergeData, PHONE_SECRET, type PluginData, type Settings } from "./settings";
+import { addFootnote } from "./ways";
+import { PartPicker } from "./picker";
 import { ClipsSettingTab } from "./settingsTab";
 import { AiSetupModal, finishPhoneLink } from "./aiSetup";
 import type { AiTarget } from "./ai";
@@ -208,7 +210,7 @@ export default class ClipsPlugin extends Plugin {
 		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
 		if (view) this.target.track(view.leaf);
 		const sel = view?.getMode() === "source" ? view.editor.getSelection().trim() : "";
-		new ClipSuggest(this, undefined, sel ? this.likeText(sel) : "").open();
+		new ClipSuggest(this, sel ? this.likeText(sel) : "").open();
 	}
 
 	private addMenus() {
@@ -344,13 +346,20 @@ export default class ClipsPlugin extends Plugin {
 	// Clip actions
 	// -----------------------------------------------------------------------
 
-	async putClip(c: Clip, how?: InsertFormat, place?: Place) {
+	/** Enter on a clip: the part picker, or the whole clip at once when that is turned off in Settings. */
+	pickPart(c: Clip, place?: Place) {
+		if (this.settings.enterPicks) new PartPicker(this, c, place).open();
+		else void this.putClip(c, undefined, place);
+	}
+
+	/** Puts a clip in the note you write in. `way` is a way's id (default: Enter's way); `part` the picked words. */
+	async putClip(c: Clip, way?: string, place?: Place, part = "") {
 		// No note to put it in: pick one, rather than stop.
 		if (!this.target.file()) {
 			this.putInOther(c);
 			return false;
 		}
-		const ok = await this.target.put(c, how ?? this.settings.insertFormat, this.settings, place);
+		const ok = await this.target.put(c, wayById(this.settings, way), this.settings, place, part);
 		if (ok) {
 			this.store.setState(c.id, { ...this.store.state(c.id), put: Date.now() });
 			new Notice("Clip put in " + (this.target.file()?.basename ?? "the note"));
@@ -365,9 +374,14 @@ export default class ClipsPlugin extends Plugin {
 			return false;
 		}
 		const open = this.app.workspace.getLeavesOfType("markdown").map((l) => l.view).find((v): v is MarkdownView => v instanceof MarkdownView && v.file === f && v.getMode() === "source");
-		const text = await textFor(this.app, c, this.settings.insertFormat, f.path, this.settings);
-		if (open) insertAtCursor(open.editor, text);
-		else await this.app.vault.process(f, (body) => body.replace(/\s*$/, "") + "\n\n" + text + "\n");
+		const body = open ? open.editor.getValue() : await this.app.vault.read(f);
+		const t = await wayText(this.app, c, wayById(this.settings), f.path, this.settings, undefined, "", body);
+		if (open) putInEditor(open.editor, t);
+		else
+			await this.app.vault.process(f, (b) => {
+				const out = b.replace(/\s*$/, "") + "\n\n" + t.text + "\n";
+				return t.footnote ? addFootnote(out, t.footnote) : out;
+			});
 		this.store.setState(c.id, { ...this.store.state(c.id), put: Date.now() });
 		new Notice("Clip put in " + f.basename);
 		return true;
@@ -379,19 +393,21 @@ export default class ClipsPlugin extends Plugin {
 
 	/** The quote text, used for drag and drop. */
 	quoteText(c: Clip, fromPath: string): string {
-		return formatClip(this.app, c, "quote", fromPath, this.settings);
+		return wayTextNow(this.app, c, wayById(this.settings), fromPath, this.settings);
 	}
 
-	async copyClip(c: Clip, how: "quote" | "text" | "embed") {
+	/** Copies a clip: "text" is the words only; any other value is a way's id ("" = Enter's way). */
+	async copyClip(c: Clip, how = "", part = "") {
 		const from = this.target.file()?.path ?? "";
-		const text = how === "text" ? c.text : await textFor(this.app, c, how === "embed" ? "embed" : "quote", from, this.settings);
+		const way = wayById(this.settings, how);
+		const text = how === "text" ? part || c.text : await wayString(this.app, c, way, from, this.settings, undefined, part);
 		await navigator.clipboard.writeText(text);
-		new Notice(how === "text" ? "Clip text copied" : how === "embed" ? "Embed link copied" : "Clip copied as a quote");
+		new Notice(how === "text" ? "Clip text copied" : `Copied as ${way.name.toLowerCase()}`);
 	}
 
 	async copyMany(clips: Clip[]) {
 		const from = this.target.file()?.path ?? "";
-		const parts = clips.map((c) => formatClip(this.app, c, "quote", from, this.settings));
+		const parts = clips.map((c) => wayTextNow(this.app, c, wayById(this.settings), from, this.settings));
 		await navigator.clipboard.writeText(parts.join("\n\n"));
 		new Notice(`Copied ${plural(clips.length, "clip")}`);
 	}

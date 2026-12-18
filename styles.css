@@ -1020,3 +1020,57 @@ a.oc-ai-keylink.is-hidden { display: none; }
 .oc-prop button.oc-used { background: none; box-shadow: none; border: none; padding: 0; height: auto; font: inherit; color: var(--text-normal); cursor: var(--cursor); }
 .oc-prop button.oc-used.is-used { color: var(--text-accent); }
 .oc-prop .oc-dupes { color: var(--text-muted); }
+
+/* Part picker: Obsidian's command palette (.prompt) with the clip's sentences as its rows. */
+.oc-pick .oc-pick-head {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-3) var(--size-4-4);
+	border-bottom: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-medium);
+	color: var(--text-normal);
+	min-width: 0;
+}
+.oc-pick .oc-pick-icon { display: flex; color: var(--text-muted); flex: none; }
+.oc-pick .oc-pick-icon svg { width: var(--icon-s); height: var(--icon-s); }
+.oc-pick .oc-pick-source { font-weight: var(--font-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.oc-pick .oc-pick-where { color: var(--text-muted); white-space: nowrap; }
+.oc-pick .oc-pick-count { margin-left: auto; color: var(--text-faint); font-size: var(--font-ui-small); white-space: nowrap; }
+.oc-pick .oc-pick-rows { max-height: min(60vh, 520px); }
+.oc-pick .oc-pick-row .suggestion-title { white-space: normal; user-select: text; -webkit-user-select: text; line-height: var(--line-height-normal); }
+.oc-pick .oc-pick-row .suggestion-aux { align-self: center; }
+.oc-pick .oc-pick-tick { visibility: hidden; display: flex; color: var(--interactive-accent); }
+.oc-pick .oc-pick-row.is-picked .oc-pick-tick { visibility: visible; }
+/* Once something is picked, what stays out is quieter, so you see what goes in. */
+.oc-pick .oc-pick-rows:has(.is-picked) .oc-pick-row:not(.is-picked) .suggestion-title { color: var(--text-faint); }
+.oc-pick .oc-pick-way { cursor: var(--cursor); }
+.oc-pick .oc-pick-way:hover span:last-child { color: var(--text-normal); }
+.is-mobile .oc-pick .prompt-instructions { display: flex; flex-wrap: wrap; }
+.is-mobile .oc-pick .prompt-instruction:not(.oc-pick-way) { display: none; }
+
+/* Settings: a way's preview, under its name, as the text it puts in. */
+.oc-way-preview { flex-wrap: wrap; }
+.oc-way-preview .oc-way-sample {
+	flex-basis: 100%;
+	margin: var(--size-4-2) 0 0;
+	padding: var(--size-4-2) var(--size-4-3);
+	border-radius: var(--radius-s);
+	background: var(--background-secondary);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	white-space: pre-wrap;
+	word-break: break-word;
+	user-select: text;
+}
+.vertical-tab-content:has(.oc-way-preview) .setting-item-control textarea {
+	width: 280px;
+	min-height: 84px;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+}
+
+/* Side bar: like Obsidian's Search, a match has no buttons on it. A click opens the picker; right-click has the rest. */
+.oc-panel .oc-card .oc-actions { display: none; }
+.is-mobile .oc-pick .oc-pick-way { padding: var(--size-4-2) var(--size-4-3); min-height: 44px; display: flex; align-items: center; border-radius: var(--radius-s); background: var(--background-secondary); }

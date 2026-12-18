@@ -1,4 +1,5 @@
 import { EMPTY_QUERY, type ClipState, type Query } from "./model";
+import { DEFAULT_LINK_TEXT, PRESET_WAYS, waysFrom, waysFromOld, type Way } from "./ways";
 
 export type InsertFormat = "quote" | "embed" | "plain";
 export type PanelLook = "calm" | "detailed" | "text";
@@ -54,10 +55,19 @@ export interface Settings {
 	plainQuotes: boolean;
 	minWords: number;
 
+	/** Before 0.15.0: one fixed way. Kept only to carry old choices over to ways. */
 	insertFormat: InsertFormat;
 	calloutType: string;
 	insertNote: boolean;
 	insertWhere: boolean;
+	/** The ways to put a clip in, in the order of their number keys. */
+	ways: Way[];
+	/** The id of the way Enter uses. */
+	defaultWay: string;
+	/** The text of a link to the clip's note. */
+	linkText: string;
+	/** Enter on a clip opens the part picker first. Off: Enter puts the whole clip in at once. */
+	enterPicks: boolean;
 
 	/** Pasted clip text counts as a use, not only embeds and links. */
 	countQuotes: boolean;
@@ -105,6 +115,10 @@ export const DEFAULT_SETTINGS: Settings = {
 	calloutType: "quote",
 	insertNote: false,
 	insertWhere: true,
+	ways: PRESET_WAYS.map((w) => ({ ...w })),
+	defaultWay: "callout",
+	linkText: DEFAULT_LINK_TEXT,
+	enterPicks: true,
 	countQuotes: true,
 	ignoreFolders: [],
 	badges: true,
@@ -202,6 +216,10 @@ export function mergeData(raw: unknown): PluginData {
 			query: { ...EMPTY_QUERY, ...(s.query ?? {}) },
 			ai: aiFrom(s.ai),
 			index: { ...DEFAULT_SETTINGS.index, ...(s.index ?? {}) },
+			// 0.15.0 made the one fixed way a list of ways; old choices carry over.
+			ways: s.ways ? waysFrom(s.ways) : waysFromOld(s),
+			defaultWay: s.defaultWay ?? ({ quote: "callout", embed: "embed", plain: "plain" } as const)[s.insertFormat ?? "quote"] ?? "callout",
+			linkText: typeof s.linkText === "string" && s.linkText.trim() ? s.linkText : DEFAULT_LINK_TEXT,
 		},
 		clips: d.clips ?? {},
 		seenVersion: d.seenVersion ?? "",

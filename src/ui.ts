@@ -3,6 +3,7 @@ import { FuzzySuggestModal, Menu, Modal, Notice, Platform, TFile, TFolder, setIc
 import type ClipsPlugin from "./main";
 import { KINDS, type Clip, type Kind, type Place } from "./model";
 import { originalLink } from "./insert";
+import { PartPicker } from "./picker";
 import { DEEP_ALL, DEEP_MAX, deepFind } from "./deep";
 import { firstWordAt, plural, startBefore, type Range } from "./text";
 
@@ -81,8 +82,6 @@ export interface CardOptions {
 	here?: boolean;
 	/** Clicking the card does this instead of opening it. */
 	onOpen?: () => void;
-	/** Enter opens the whole clip, as in the side bar; Ctrl+Enter puts it in the note. */
-	enterOpens?: boolean;
 	selected?: boolean;
 	onSelect?: (on: boolean) => void;
 }
@@ -191,8 +190,8 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	}
 
 	const actions = card.createDiv({ cls: "oc-actions" });
-	iconButton(actions, "corner-down-left", "Put in note", () => void plugin.putClip(c), "oc-put");
-	iconButton(actions, "copy", "Copy as quote", () => void plugin.copyClip(c, "quote"));
+	iconButton(actions, "corner-down-left", "Put in note", () => plugin.pickPart(c), "oc-put");
+	iconButton(actions, "copy", "Copy", () => void plugin.copyClip(c));
 	iconButton(actions, st.star ? "star-off" : "star", st.star ? "Unstar" : "Star", () => plugin.toggleStar(c));
 	iconButton(actions, "more-horizontal", "More", (e) => clipMenu(plugin, c, e));
 
@@ -211,13 +210,8 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	card.addEventListener("keydown", (e) => {
 		if (e.target !== card || e.altKey || menuOpenOrJustShut()) return;
 		const ctrl = e.ctrlKey || e.metaKey;
-		if (o.enterOpens && e.key === "Enter" && !ctrl && !e.shiftKey) {
-			e.preventDefault();
-			card.toggleClass("is-open", !card.hasClass("is-open"));
-			showText(card.hasClass("is-open"));
-			return;
-		}
-		if (e.key === "Enter" && ctrl && o.enterOpens) {
+		// Enter: pick the words and the way. Ctrl+Enter: put all of it in at once, the default way.
+		if (e.key === "Enter" && ctrl) {
 			e.preventDefault();
 			void plugin.putClip(c);
 			return;
@@ -225,8 +219,8 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 		if (ctrl) return;
 		if (e.key === "Enter") {
 			e.preventDefault();
-			void plugin.putClip(c, e.shiftKey ? "embed" : undefined);
-		} else if (e.key === "c" && !e.ctrlKey && !e.metaKey) void plugin.copyClip(c, "quote");
+			plugin.pickPart(c);
+		} else if (e.key === "c") void plugin.copyClip(c);
 		else if (e.key === "o") void plugin.openPlace(c);
 		else if (e.key === "s") plugin.toggleStar(c);
 		else if (e.key === "u" && c.uses.length) new UsesModal(plugin, c).open();
@@ -257,13 +251,11 @@ export function clipMenu(plugin: ClipsPlugin, c: Clip, at: MouseEvent | { x: num
 	const st = plugin.store.state(c.id);
 	const p = c.places[0];
 	const m = new Menu();
-	m.addItem((i) => i.setSection("put").setTitle("Put in note").setIcon("corner-down-left").onClick(() => void plugin.putClip(c, "quote")));
-	m.addItem((i) => i.setSection("put").setTitle("Put in as embed").setIcon("file-input").onClick(() => void plugin.putClip(c, "embed")));
-	m.addItem((i) => i.setSection("put").setTitle("Put in as plain text").setIcon("type").onClick(() => void plugin.putClip(c, "plain")));
+	m.addItem((i) => i.setSection("put").setTitle("Pick words to put in…").setIcon("text-select").onClick(() => new PartPicker(plugin, c).open()));
+	m.addItem((i) => i.setSection("put").setTitle("Put all of it in").setIcon("corner-down-left").onClick(() => void plugin.putClip(c)));
 	m.addItem((i) => i.setSection("put").setTitle("Put in another note…").setIcon("file-plus").onClick(() => plugin.putInOther(c)));
-	m.addItem((i) => i.setSection("copy").setTitle("Copy as quote").setIcon("copy").onClick(() => void plugin.copyClip(c, "quote")));
+	m.addItem((i) => i.setSection("copy").setTitle("Copy").setIcon("copy").onClick(() => void plugin.copyClip(c)));
 	m.addItem((i) => i.setSection("copy").setTitle("Copy text only").setIcon("clipboard").onClick(() => void plugin.copyClip(c, "text")));
-	m.addItem((i) => i.setSection("copy").setTitle("Copy embed link").setIcon("link").onClick(() => void plugin.copyClip(c, "embed")));
 	for (const pl of c.places.slice(0, 5)) {
 		m.addItem((i) =>
 			i

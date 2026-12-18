@@ -9,9 +9,9 @@ export const VIM_KEYS: [string, string][] = [
 	["gg  G", "First or last clip"],
 	["Ctrl+d  Ctrl+u", "Down or up 5 clips"],
 	["/", "Search"],
-	["Enter", "Put the clip in your note"],
-	["Shift+Enter", "Put it in as an embed"],
-	["y  c", "Copy as a quote"],
+	["Enter", "Pick the words and the way to put it in"],
+	["Ctrl+Enter", "Put all of it in, the default way"],
+	["y  c", "Copy, the default way"],
 	["o", "Open where it came from"],
 	["s", "Star or unstar"],
 	["u", "Where it is used"],
@@ -129,7 +129,7 @@ export function listKeys(at: KeyPlace): (e: KeyboardEvent) => void {
 		}
 		if (key === "y" && clip) {
 			e.preventDefault();
-			void at.plugin.copyClip(clip, "quote");
+			void at.plugin.copyClip(clip);
 			return;
 		}
 		if (key === "m" && clip) {

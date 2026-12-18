@@ -260,3 +260,10 @@ test("A context line headed by a few words keeps them too", () => {
 	assert.equal(a.note, "My own note.");
 	assert.equal(a.context, "Winston breaks up with Julia. They part.");
 });
+
+test("a Web Clipper note from the Clips template: each highlight is its own clip", () => {
+	const body = "---\ntitle: X\nsource: https://ex.com/a\ntags:\n  - web\n---\n## Highlights\n\n> ==The first highlight has more than three words.==\n\n> ==Second one is also long enough here.==\n\nMy own note on the second one.\n";
+	const got = parseClips(body);
+	assert.deepEqual(got.map((c) => c.text), ["The first highlight has more than three words.", "Second one is also long enough here."]);
+	assert.equal(got[1].note, "My own note on the second one.");
+});

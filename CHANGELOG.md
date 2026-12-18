@@ -1,5 +1,18 @@
 # What's new
 
+## 0.15.0 (17 Dec 2026)
+
+**Pick the words you want, and the way they go in.**
+
+- Enter on a clip opens the part picker. It shows the clip as sentences. Pick some with Space (or select words with the mouse), or pick none for all of it.
+- Press Enter to put it in the default way, or a number for another way: 2 quote, 3 inline quote, 4 footnote, 5 embed, 6 link, 7 plain text. Ctrl+Enter copies it.
+- A footnote puts `[^1]` in your line and the source at the end of the note. The number counts on from the footnotes already there.
+- Part of a clip goes in as a quote with a link to the whole highlight. Obsidian can only embed a whole block.
+- Every way is a template you can change in Settings → Putting clips in. Add, remove and reorder ways, and see a preview with one of your clips.
+- **Link text** sets how links to a book read, for example with the page number.
+- The side bar looks like Obsidian's Search: no buttons on a clip. Click a clip to open the picker. Right-click has the rest.
+- **Clip from the web**: a template for Obsidian Web Clipper. Settings → Web Clipper template copies it. Your highlights on a page go to Obsi/Web, one clip each, and your note under a highlight shows on the clip.
+
 ## 0.14.0 (13 Dec 2026)
 
 **Clips reads the few words that head a context.**

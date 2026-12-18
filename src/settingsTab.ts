@@ -1,10 +1,13 @@
-import { Notice, PluginSettingTab, type App, type SettingDefinition, type SettingDefinitionItem } from "obsidian";
+import { Notice, PluginSettingTab, type App, type SettingDefinition, type SettingDefinitionItem, type SettingDefinitionPage } from "obsidian";
 import type ClipsPlugin from "./main";
 import { FolderPicker } from "./ui";
 import { PROVIDERS } from "./settings";
 import { plural } from "./text";
 import { GET_MB, KEEP_MB } from "./meaning";
 import { KeysModal } from "./vim";
+import { wayById, wayTextNow } from "./insert";
+import { PRESET_WAYS, WAY_FIELDS, type Way } from "./ways";
+import WEB_CLIPPER_TEMPLATE from "../web-clipper/clips-web-clipper.json";
 
 type Obj = Record<string, unknown>;
 
@@ -28,6 +31,136 @@ export class ClipsSettingTab extends PluginSettingTab {
 		o[parts[parts.length - 1]] = value;
 		await this.plugin.saveNow();
 		this.plugin.settingChanged(key);
+		// A way's preview and name follow its template, once you stop typing.
+		if (key.startsWith("ways.") || key === "linkText") this.refreshSoon();
+	}
+
+	private refreshTimer = 0;
+	private refreshSoon() {
+		window.clearTimeout(this.refreshTimer);
+		this.refreshTimer = window.setTimeout(() => {
+			const a = activeDocument.activeElement;
+			// Never while the cursor is in a text box: a redraw would take it out.
+			if (a && (a.instanceOf(HTMLInputElement) || a.instanceOf(HTMLTextAreaElement))) {
+				a.addEventListener("blur", () => this.update(), { once: true });
+			} else this.update();
+		}, 400);
+	}
+
+	/** "Putting clips in": Enter's way, the link text, and the list of ways, each one a template you can edit. */
+	private waysPage(): SettingDefinitionPage {
+		const s = this.plugin.settings;
+		const save = async () => {
+			await this.plugin.saveNow();
+			this.update();
+		};
+		const sample = () => {
+			const c = this.plugin.store.clips.find((x) => x.places[0]?.where && x.author) ?? this.plugin.store.clips[0];
+			return c;
+		};
+		const preview = (w: () => Way): SettingDefinition => ({
+			name: "Preview",
+			desc: "One of your clips, put in this way.",
+			render: (setting) => {
+				setting.settingEl.addClass("oc-way-preview");
+				const c = sample();
+				const pre = setting.settingEl.createEl("pre", { cls: "oc-way-sample" });
+				pre.setText(c ? wayTextNow(this.app, c, w(), "", s) : "No clips yet.");
+			},
+		});
+		const fields = createFragment((f) => {
+			f.appendText("Fields: ");
+			WAY_FIELDS.forEach(([k, d], i) => {
+				if (i) f.appendText(", ");
+				f.createEl("code", { text: `{{${k}}}`, attr: { title: d } });
+			});
+			f.appendText(". A part shows only when its field has a value: ");
+			f.createEl("code", { text: "{{#page}}, p. {{page}}{{/page}}" });
+			f.appendText(".");
+		});
+		const wayPage = (w: Way, i: number): SettingDefinitionPage => ({
+			type: "page",
+			name: w.name,
+			desc: (i < 9 ? `Key ${i + 1} in the picker. ` : "") + (w.id === s.defaultWay ? "Enter uses this way." : ""),
+			items: [
+				{
+					type: "group",
+					items: [
+						{ name: "Name", control: { type: "text", key: `ways.${i}.name` } },
+						{ name: "Template", desc: fields, control: { type: "textarea", key: `ways.${i}.template` } },
+						{ name: "In the line", desc: "Goes into the sentence you are writing, not on lines of its own.", control: { type: "toggle", key: `ways.${i}.inline` } },
+						{ name: "Footnote line", desc: createFragment((f) => {
+							f.appendText("Goes at the end of the note, after any footnotes there. Leave empty for no footnote. Use ");
+							f.createEl("code", { text: "[^{{fn}}]" });
+							f.appendText(" in both lines.");
+						}), control: { type: "textarea", key: `ways.${i}.footnote` } },
+						preview(() => s.ways[i] ?? w),
+						{ name: "Use for Enter", desc: "Make this the way Enter uses.", visible: () => s.defaultWay !== w.id, action: () => { s.defaultWay = w.id; void save(); } },
+					],
+				},
+			],
+		});
+		return {
+			type: "page",
+			name: "Putting clips in",
+			desc: "The ways a clip can go into a note, and which one Enter uses.",
+			displayValue: () => wayById(s).name,
+			items: [
+				{
+					type: "group",
+					items: [
+						{ name: "Enter puts in as", desc: "Other ways are on the number keys in the picker.", control: { type: "dropdown", key: "defaultWay", options: Object.fromEntries(s.ways.map((w) => [w.id, w.name])) } },
+						{ name: "Pick words first", desc: "Enter on a clip opens a picker to choose the words and the way. Off: Enter puts all of it in at once.", control: { type: "toggle", key: "enterPicks" } },
+						{ name: "Link text", desc: createFragment((f) => {
+							f.appendText("The text of a link to the clip's note, as ");
+							f.createEl("code", { text: "{{linktext}}" });
+							f.appendText(" in the ways. For example ");
+							f.createEl("code", { text: "{{source}}{{#page}}, p. {{page}}{{/page}}" });
+							f.appendText(". The same fields work here.");
+						}), control: { type: "text", key: "linkText", placeholder: "{{source}}" } },
+						{ name: "Hide clip ids in the editor", desc: "A link or embed adds a short id like ^clip-abc to the clip's line. Hidden unless the cursor is on that line.", control: { type: "toggle", key: "hideIds" } },
+					],
+				},
+				{
+					type: "list",
+					heading: "Ways",
+					items: s.ways.map(wayPage),
+					emptyState: "No ways. Add one, or reset them.",
+					onReorder: (from, to) => {
+						const [w] = s.ways.splice(from, 1);
+						s.ways.splice(to, 0, w);
+						void save();
+					},
+					onDelete: (i) => {
+						s.ways.splice(i, 1);
+						if (!s.ways.some((w) => w.id === s.defaultWay)) s.defaultWay = s.ways[0]?.id ?? "callout";
+						void save();
+					},
+					addItem: {
+						name: "Add a way",
+						action: () => {
+							s.ways.push({ id: "way-" + Date.now().toString(36), name: "New way", template: "> {{text}}\n> — {{link}}" });
+							void save();
+						},
+					},
+				},
+				{
+					type: "group",
+					items: [
+						{
+							name: "Reset the ways",
+							desc: "Puts back the ways Clips comes with. Your own ways are removed.",
+							action: () => {
+								s.ways = PRESET_WAYS.map((w) => ({ ...w }));
+								s.defaultWay = "callout";
+								new Notice("Ways reset");
+								void save();
+							},
+						},
+					],
+				},
+			],
+		};
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
@@ -46,6 +179,14 @@ export class ClipsSettingTab extends PluginSettingTab {
 					{ name: "Open the library", desc: "Every clip, with search, sort and filters.", action: () => this.plugin.openLibrary() },
 					{ name: "Tidy clips", desc: "Clips saved twice, near copies, clips with no tags, broken links.", action: () => this.plugin.openTidy() },
 					{ name: "What's new", desc: "What changed in each version.", action: () => void this.plugin.openWhatsNew() },
+					{
+						name: "Web Clipper template",
+						desc: "Copies a template for Obsidian Web Clipper. Paste it with Import in Web Clipper's settings. Your highlights on a page then go to Obsi/Web, where Clips finds them.",
+						action: () => {
+							void navigator.clipboard.writeText(JSON.stringify(WEB_CLIPPER_TEMPLATE, null, 2));
+							new Notice("Web Clipper template copied");
+						},
+					},
 				],
 			},
 			{
@@ -98,28 +239,7 @@ export class ClipsSettingTab extends PluginSettingTab {
 							},
 						],
 					},
-					{
-						type: "page",
-						name: "Putting clips in",
-						desc: "How a clip looks when you put it in a note.",
-						displayValue: () => ({ quote: "Quote", embed: "Embed", plain: "Plain text" })[s.insertFormat],
-						items: [
-							{
-								type: "group",
-								items: [
-									{
-										name: "Put in as",
-										desc: "Quote: a callout with a link back. Embed: shows the clip from its note and stays in step with it. Plain text: the words and a link.",
-										control: { type: "dropdown", key: "insertFormat", options: { quote: "Quote", embed: "Embed", plain: "Plain text" } },
-									},
-									{ name: "Callout type", desc: "The callout a quote uses, like quote or cite.", control: { type: "text", key: "calloutType", placeholder: "quote" } },
-									toggle("Add the time or page", "A quote links the moment in the video or the page in the book.", "insertWhere"),
-									toggle("Add my note", "Your note on the clip goes under the quote.", "insertNote"),
-									toggle("Hide clip ids in the editor", "An embed adds a short id like ^clip-abc to the clip's line. Hidden unless the cursor is on that line.", "hideIds"),
-								],
-							},
-						],
-					},
+					this.waysPage(),
 					{
 						type: "page",
 						name: "Counting uses",

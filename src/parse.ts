@@ -142,9 +142,15 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 	const lines = body.split(/\r?\n/);
 	const out: ParsedClip[] = [];
 	let i = 0;
+	// A web page saved with a link back (Web Clipper writes source: https://…): its marked quotes are highlights,
+	// and the paragraph after one is your note on it, as in the Obsi apps.
+	let webPage = false;
 	if (lines[0]?.trim() === "---") {
 		i = 1;
-		while (i < lines.length && lines[i].trim() !== "---") i++;
+		while (i < lines.length && lines[i].trim() !== "---") {
+			if (/^(source|url):\s*["']?https?:\/\//i.test(lines[i])) webPage = true;
+			i++;
+		}
 		i++;
 	}
 
@@ -285,7 +291,7 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			// Obsi apps write the person's note as the paragraph(s) after the quote, then the tags.
 			let note = noteLines.join("\n");
 			const context: string[] = [];
-			if (format === "obsi" || format === "obsiread" || format === "bible") {
+			if (format === "obsi" || format === "obsiread" || format === "bible" || (webPage && format === "quote" && !callout && /==/.test(kept.join("\n")))) {
 				// Older versions put the context right under the quote, before the note.
 				const early = contextAt(lines, i);
 				if (early) {

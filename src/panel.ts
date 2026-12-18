@@ -344,7 +344,7 @@ export class PanelView extends ItemView {
 			});
 			const matches = group.createDiv({ cls: "search-result-file-matches" });
 			for (const x of items) {
-				const card = clipCard(matches, this.plugin, x.c, { ...this.look(), here: true, ranges: x.ranges, focus, enterOpens: true, ...o.card?.(x.c) });
+				const card = clipCard(matches, this.plugin, x.c, { ...this.look(), here: true, ranges: x.ranges, focus, onOpen: () => this.plugin.pickPart(x.c), ...o.card?.(x.c) });
 				card.addClass("search-result-file-match");
 				// The matched words in Obsidian's own highlight.
 				card.querySelectorAll(".oc-hit").forEach((h) => h.addClass("search-result-file-matched-text"));
