@@ -1,5 +1,19 @@
 # What's new
 
+## Unreleased
+
+Notes from the Obsi apps
+- A note you wrote with no highlighted words, like "- [2:05](link) the drums come in here", is a clip now. So is ObsiRead's "- note".
+- Short highlights from ObsiTube, ObsiRead, ObsiLearn and Readest are kept, even one word. The shortest-clip setting is now only for marked text and quotes in your own notes.
+- Movie quotes are read with their time, your note and your tags, in old notes ("— 1:23:45") and new ones.
+- Films and shows have their own kind in the library, next to videos.
+- Clips reads what a note is from its type, so an ObsiRead book is a book and an ObsiTube movie is a film, wherever the note is.
+- Clips uses the id the app already gave a highlight (^hl-…) and never adds a second one. Links to the highlight from the app's notes now find it.
+- Pictures under a quote are no longer read as your note.
+
+Opening the original
+- New setting, Open Obsi links in the app: on a phone or tablet, a YouTube video opens in ObsiTube. Off at first, since the link goes nowhere without ObsiTube.
+
 ## 1.0.0 (19 Dec 2026)
 
 **Clips 1.0: checked from end to end, and made solid.**

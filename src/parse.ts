@@ -7,13 +7,16 @@
 // - Readest:               > [!readest-highlight|yellow] [Page 3](link)  with > [!readest-note] after, or a nested > > [!note]
 // - Readest (older):       - text   *page 15*   **Note:** …        under a Highlights heading
 // - Any note:              > [!quote] callouts, and ==marked text== inside a paragraph
+// - ObsiTube movie quote:  > 🟡 text  then  > — 1:23:45 (older notes), or the [1:23:45](<obsitube://movie/…>) time line
+// - Obsi notes (obsi_id, or type obsitube-… / obsiread-… / obsilearn-… in the frontmatter): a note with no
+//                          highlighted words, - [2:05](link) note #tags, or in ObsiRead - note #tags
 //
 // The Obsi apps can add a context to a quote, written by AI: a > [!context] callout (> [!info] Context in older
 // versions) or a **Context:** line, then **Linked:** and a ^hl- id. It goes in `context`, never in `note`.
 
 import { wordCount } from "./text";
 
-export type ClipFormat = "obsi" | "obsiread" | "bible" | "readest" | "readest-old" | "quote" | "mark";
+export type ClipFormat = "obsi" | "obsiread" | "bible" | "readest" | "readest-old" | "quote" | "mark" | "obsi-note";
 
 export interface ParsedClip {
 	text: string;
@@ -35,7 +38,7 @@ export interface ParsedClip {
 export interface ParseOptions {
 	/** Keep ==marked text== found inside normal paragraphs. */
 	marks?: boolean;
-	/** Fewer words than this is not a clip. */
+	/** Loose ==marks== and quotes with fewer words than this are not clips. A highlight an app wrote is kept at any length. */
 	minWords?: number;
 	/** Keep plain > quotes with no marks. Off by default: in a saved article they are the author's quotes. */
 	plainQuotes?: boolean;
@@ -54,7 +57,17 @@ const COLORS: Record<string, string> = {
 };
 const COLOR_NAMES = new Set(["yellow", "red", "green", "blue", "purple", "orange", "pink", "brown", "gray", "grey", "violet"]);
 const EMOJI_RE = /(🟡|🔴|🟢|🔵|🟣|🟠|🟤|⚫|⚪|⭐)️?/u;
-const TIME_LINE = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\(([^)\s]+)\)((?:\s+#[\p{L}\p{N}_/-]+)*)\s*$/u;
+// The link may be in <angle brackets>, as ObsiTube writes a movie's: [1:23:45](<obsitube://movie/…?t=5025>).
+const TIME_LINE = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\((?:<([^>\n]+)>|([^)\s]+))\)((?:\s+#[\p{L}\p{N}_/-]+)*)\s*$/u;
+// An older ObsiTube movie quote ends with its time and no link: "> — 1:23:45".
+const DASH_TIME_LINE = /^[—–]\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*$/;
+// A note with no highlighted words in an Obsi note: "- [2:05](link) note #tags". The place has a number in it
+// (a time, "40% in"), so a list item that starts with an ordinary link is not one.
+const NOTE_ITEM = /^- \[([^\]\n]{0,20}\d[^\]\n]{0,20})\]\((?:<([^>\n]+)>|([^)\s]+))\)(.*)$/;
+// A line that is only pictures: ![](pic.jpg) or ![[pic.jpg]], one or more.
+const EMBED_ONLY = /^\s*(?:!\[[^\]\n]*\]\([^)\n]*\)\s*|!\[\[[^\]\n]+\]\]\s*)+$/;
+/** The shapes an app writes: kept whatever their length. */
+const APP_FORMATS = new Set<ClipFormat>(["obsi", "obsiread", "bible", "readest", "obsi-note"]);
 const BIBLE_LINE = /^\[Open in Obsi Bible\]\(([^)\s]+)\)((?:\s+#[\p{L}\p{N}_/-]+)*)\s*$/iu;
 // ObsiRead's link back: [↗](link), or [Chapter 7 ↗](link) on a book quote, which names where it is.
 const ARROW_LINK = /\s*\[(?:([^\]\n]*?)\s+)?↗\]\(([^)\s]*)\)/;
@@ -147,16 +160,22 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 	// A web page saved with a link back (Web Clipper writes source: https://…): its marked quotes are highlights,
 	// and the paragraph after one is your note on it, as in the Obsi apps.
 	let webPage = false;
+	// A note an Obsi app wrote (obsi_id, or type obsitube-… / obsiread-… / obsilearn-…), and whether ObsiRead wrote it.
+	let obsiNote = false;
+	let obsiRead = false;
 	if (lines[0]?.trim() === "---") {
 		i = 1;
 		while (i < lines.length && lines[i].trim() !== "---") {
 			if (/^(source|url):\s*["']?https?:\/\//i.test(lines[i])) webPage = true;
+			const t = /^type:\s*["']?(obsitube|obsiread|obsilearn)-/i.exec(lines[i]);
+			if (t || /^obsi_id:\s*\S/i.test(lines[i])) obsiNote = true;
+			if (t?.[1].toLowerCase() === "obsiread" || /^app:\s*["']?obsiread\b/i.test(lines[i])) obsiRead = true;
 			i++;
 		}
 		if (i >= lines.length) {
 			// No closing ---: the first line was a rule, not frontmatter.
 			i = 0;
-			webPage = false;
+			webPage = obsiNote = obsiRead = false;
 		} else i++;
 	}
 
@@ -164,16 +183,23 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 		c.text = cleanText(c.text);
 		c.note = c.note.replace(/\s+\n/g, "\n").trim();
 		const looksLikeTable = /^\|/.test(c.text) || (c.text.match(/ \| /g) ?? []).length > 1;
-		if (wordCount(c.text) < minWords || looksLikeTable) return false;
+		// A highlight an app wrote (its own shape, or its ^hl- id) is kept at any length. The shortest-clip setting is
+		// for loose marks and quotes, where two marked words are seldom a highlight.
+		const fromApp = APP_FORMATS.has(c.format) || /^hl-/.test(c.blockId);
+		if (wordCount(c.text) < (fromApp ? 1 : minWords) || looksLikeTable) return false;
 		out.push(c);
 		return true;
 	};
 
 	let inHighlights = false;
+	let inVocab = false;
 	let bible: { where: string; color: string } | null = null;
 	let inFence = false;
 	// A fence closes only with the same mark, at least as long, as Markdown says.
 	let fence = "";
+
+	// In an Obsi note, a list item after a blank line is the next note with no highlighted words, not more of this note.
+	const nextNoteItem = (l: string, afterBlank: boolean) => afterBlank && !inVocab && ((obsiNote && NOTE_ITEM.test(l)) || (obsiRead && /^- \S/.test(l) && !/^- \*\*/.test(l)));
 
 	const marksIn = (from: number, to: number) => {
 		for (let n = from; n <= to; n++) {
@@ -208,6 +234,7 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 		const head = /^(#{1,6})\s+(.*)$/.exec(line);
 		if (head) {
 			inHighlights = /highlight/i.test(head[2]);
+			inVocab = /vocab/i.test(head[2]);
 			// Obsi Bible: "### Mark 4:3 · BSB · Yellow"
 			const parts = head[2].split(" · ");
 			bible = parts.length >= 2 && /\d+:\d+/.test(parts[0]) ? { where: parts[0].trim(), color: COLOR_NAMES.has(parts[parts.length - 1].trim().toLowerCase()) ? parts[parts.length - 1].trim().toLowerCase() : "" } : null;
@@ -282,9 +309,15 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 				const ts = TIME_LINE.exec(l);
 				if (ts) {
 					where = ts[1];
-					link = ts[2];
+					link = ts[2] ?? ts[3];
 					format = "obsi";
-					if (ts[3]) lineTags.push(...takeTags(ts[3]).tags);
+					if (ts[4]) lineTags.push(...takeTags(ts[4]).tags);
+					continue;
+				}
+				const dt = DASH_TIME_LINE.exec(l);
+				if (dt && kept.some((k) => k.trim())) {
+					where = dt[1];
+					format = "obsi";
 					continue;
 				}
 				const bl = BIBLE_LINE.exec(l);
@@ -341,7 +374,7 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 				if (j > i && j - i <= 2) {
 					while (k < lines.length) {
 						const l = lines[k];
-						if (/^(>|#{1,6}\s|- \[\d|---\s*$|\s*```)/.test(l)) break;
+						if (/^(>|#{1,6}\s|- \[\d|---\s*$|\s*```)/.test(l) || nextNoteItem(l, k === j)) break;
 						if (CONTEXT_LINE.test(l)) {
 							// A context line in the note's place belongs to the context, and so does what follows it.
 							const c = contextAt(lines, k);
@@ -351,23 +384,29 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 								continue;
 							}
 						}
+						// Pictures under the quote are not your note.
+						if (EMBED_ONLY.test(l)) {
+							k++;
+							continue;
+						}
 						if (l.trim() === "") {
 							// A blank line ends the note unless more note text follows before the next clip.
 							let n = k;
 							while (n < lines.length && lines[n].trim() === "") n++;
-							if (n >= lines.length || /^(>|#{1,6}\s|- \[\d)/.test(lines[n])) break;
+							if (n >= lines.length || /^(>|#{1,6}\s|- \[\d)/.test(lines[n]) || nextNoteItem(lines[n], true)) break;
 						}
 						para.push(l);
 						k++;
 					}
 				}
-				if (para.length) {
+				if (k > j) {
 					let joined = para.join("\n").trim();
 					const nb = takeBlockId(joined);
 					joined = nb.rest;
 					blockId = blockId || nb.id;
 					const nt = takeTags(joined);
-					note = (note ? note + "\n" : "") + nt.rest.trim();
+					const words = nt.rest.replace(/\n{3,}/g, "\n\n").trim();
+					if (words) note = (note ? note + "\n" : "") + words;
 					tags.push(...nt.tags);
 					end = k - 1;
 					while (end > start && lines[end].trim() === "") end--;
@@ -381,6 +420,11 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 					i = late.end + 1;
 				}
 			}
+			// The app's ^hl- id sits in the context block, or on its own line after the note: it is this clip's id.
+			if (!blockId) for (const c of context) {
+				const m = /\^(hl-[A-Za-z0-9]+)\s*$/.exec(c);
+				if (m) blockId = m[1];
+			}
 			if (!blockId && i < lines.length) {
 				// An id on its own line after the quote, right after it or after one blank line.
 				const at = OWN_ID.test(lines[i]) ? i : !lines[i].trim() && OWN_ID.test(lines[i + 1] ?? "") ? i + 1 : -1;
@@ -392,6 +436,29 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			}
 			push({ text, color, where, link, note, context: contextWords(context), tags: [...new Set(tags)], line: start, endLine: end, blockId, format });
 			continue;
+		}
+
+		// A note with no highlighted words in an Obsi note: "- [2:05](link) note #tags", or ObsiRead's "- note".
+		if ((obsiNote || webPage) && !inVocab && /^- \S/.test(line) && !/^- \*\*/.test(line)) {
+			const ni = NOTE_ITEM.exec(line);
+			// In a saved web page only a timed line counts: a plain list there is the page's own.
+			const timed = !!ni && (obsiNote || /^\d{1,2}:\d{2}(?::\d{2})?$/.test(ni[1]));
+			if (timed || (obsiRead && !ni)) {
+				const start = i;
+				const cut = takeBlockId(timed && ni ? ni[4] : line.slice(2));
+				let blockId = cut.id;
+				const tt = takeTags(cut.rest);
+				i++;
+				if (!blockId && i < lines.length) {
+					const at = OWN_ID.test(lines[i]) ? i : !lines[i].trim() && OWN_ID.test(lines[i + 1] ?? "") ? i + 1 : -1;
+					if (at >= 0) {
+						blockId = OWN_ID.exec(lines[at])?.[1] ?? "";
+						i = at + 1;
+					}
+				}
+				push({ text: tt.rest, color: "", where: timed && ni ? ni[1] : "", link: timed && ni ? (ni[2] ?? ni[3]) : "", note: "", context: "", tags: [...new Set(tt.tags)], line: start, endLine: i - 1, blockId, format: "obsi-note" });
+				continue;
+			}
 		}
 
 		// Older Readest export: "- quote" then "  *page 15*" then "  **Note:** …"

@@ -210,7 +210,8 @@ test("Obsi context in a box after the note: note, tags and context each in their
 	assert.equal(a.note, "My own note.");
 	assert.deepEqual(a.tags, ["influence"]);
 	assert.equal(a.context, "Lord Henry Wotton flatters Dorian Gray. Linked: Youth is the one thing worth…: Both show his pull.");
-	assert.equal(a.blockId, "");
+	// The app's ^hl- id in the context is the clip's id: Clips never adds a second one.
+	assert.equal(a.blockId, "hl-a1");
 	assert.equal(a.endLine, 9);
 	assert.equal(b.note, "Second note.");
 	assert.equal(b.context, "");
@@ -221,7 +222,8 @@ test("Obsi context as a line after the note", () => {
 	const [a, b] = parseClips(body);
 	assert.equal(a.note, "My own note.");
 	assert.equal(a.context, "Lord Henry flatters Dorian. Linked: Youth…: Both.");
-	assert.equal(a.blockId, "");
+	// The app's ^hl- id in the context is the clip's id: Clips never adds a second one.
+	assert.equal(a.blockId, "hl-a1");
 	assert.ok(b);
 });
 
@@ -294,10 +296,17 @@ test("a plain quote with only some words marked gives only those words", () => {
 });
 
 test("a Readest note does not jump to an older highlight when the one above was dropped", () => {
-	const body = "> [!readest-highlight|yellow] [Page 1](x)\n> A long enough highlight here\n\n> [!readest-highlight|yellow] [Page 2](y)\n> Yes.\n> [!readest-note]\n> note about yes\n";
+	// A highlight with no words at all is dropped (a short one is kept now: Readest wrote it).
+	const body = "> [!readest-highlight|yellow] [Page 1](x)\n> A long enough highlight here\n\n> [!readest-highlight|yellow] [Page 2](y)\n> ...\n> [!readest-note]\n> note about yes\n";
 	const got = parseClips(body);
 	assert.equal(got.length, 1);
 	assert.equal(got[0].note, "");
+});
+
+test("a one-word Readest highlight is kept, with its own note", () => {
+	const body = "> [!readest-highlight|yellow] [Page 1](x)\n> A long enough highlight here\n\n> [!readest-highlight|yellow] [Page 2](y)\n> Yes.\n> [!readest-note]\n> note about yes\n";
+	const got = parseClips(body);
+	assert.deepEqual(got.map((c) => [c.text, c.note]), [["A long enough highlight here", ""], ["Yes.", "note about yes"]]);
 });
 
 test("clips in Russian, Greek and Chinese are kept, each with its own key", async () => {

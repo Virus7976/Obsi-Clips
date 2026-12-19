@@ -1,7 +1,7 @@
 // The clip index: reads clips out of the clip folders and counts where each one is used.
 import { Events, TFile, type App, type CachedMetadata } from "obsidian";
 import { QuoteMatcher } from "./match";
-import { type Clip, type ClipState, type Kind, type Place, type Use, type UseHow } from "./model";
+import { kindOf, type Clip, type ClipState, type Kind, type Place, type Use, type UseHow } from "./model";
 import { isWrittenOver, parseClips, type ParsedClip } from "./parse";
 import type { PluginData } from "./settings";
 import { hashId, keywords, legacyNormalize, normalize } from "./text";
@@ -654,16 +654,4 @@ export function prettyName(base: string): string {
 		.replace(/ (m|s|t|re|ll|ve|d) /g, "'$1 ")
 		.replace(/ s$/, "'s");
 	return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function kindOf(path: string, fm: Record<string, unknown>, url: string, parsed: ParsedClip[]): Kind {
-	const p = path.toLowerCase();
-	const type = typeof fm.type === "string" ? fm.type.toLowerCase() : "";
-	if (parsed.some((c) => c.format === "bible") || /(^|\/)bible\//.test(p)) return "bible";
-	if (type.includes("obsilearn") || parsed.some((c) => c.link.startsWith("obsilearn:"))) return "course";
-	if (fm["readest-hash"] || parsed.some((c) => c.format === "readest" || c.format === "readest-old") || /(^|\/)(readest|books?)\//.test(p)) return "book";
-	if (type.includes("podcast") || /podcast/.test(p)) return "podcast";
-	if (/youtube\.com|youtu\.be|vimeo\.com/.test(url) || parsed.some((c) => /youtube\.com|youtu\.be/.test(c.link))) return "video";
-	if (url || parsed.some((c) => c.format === "obsiread")) return "article";
-	return "note";
 }

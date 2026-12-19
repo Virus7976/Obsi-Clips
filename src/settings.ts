@@ -54,6 +54,8 @@ export interface Settings {
 	/** Plain > quotes with no marks count as clips. */
 	plainQuotes: boolean;
 	minWords: number;
+	/** On a phone or tablet, a YouTube video's original opens in ObsiTube (obsitube://watch?v=…). */
+	openInApp: boolean;
 
 	/** Before 0.15.0: one fixed way. Kept only to carry old choices over to ways. */
 	insertFormat: InsertFormat;
@@ -111,6 +113,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	marks: true,
 	plainQuotes: false,
 	minWords: 3,
+	openInApp: false,
 	insertFormat: "quote",
 	calloutType: "quote",
 	insertNote: false,

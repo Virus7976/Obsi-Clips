@@ -1,10 +1,12 @@
 // The shapes of clips and the rules for sorting, filtering and picking them. No Obsidian parts.
-import type { ClipFormat } from "./parse";
+import type { ClipFormat, ParsedClip } from "./parse";
 import { fuzzyMatch, hashId, type Range } from "./text";
 
-export type Kind = "video" | "article" | "book" | "bible" | "course" | "podcast" | "note";
+export type Kind = "video" | "film" | "show" | "article" | "book" | "bible" | "course" | "podcast" | "note";
 export const KINDS: { id: Kind; name: string }[] = [
 	{ id: "video", name: "Videos" },
+	{ id: "film", name: "Films" },
+	{ id: "show", name: "Shows" },
 	{ id: "article", name: "Articles" },
 	{ id: "book", name: "Books" },
 	{ id: "bible", name: "Bible" },
@@ -12,6 +14,43 @@ export const KINDS: { id: Kind; name: string }[] = [
 	{ id: "podcast", name: "Podcasts" },
 	{ id: "note", name: "Notes" },
 ];
+/** The kind an Obsi app names in a note's type property. */
+const OBSI_TYPES: Record<string, Kind> = {
+	"obsitube-video": "video",
+	"obsitube-movie": "film",
+	"obsitube-episode": "show",
+	"obsiread-article": "article",
+	"obsiread-book": "book",
+	"obsilearn-lesson": "course",
+};
+
+/**
+ * What kind of thing a clip note is from. A note an Obsi app wrote says so in its type property, so that comes
+ * first; for any other note the kind is a guess from its path, frontmatter, url and clips.
+ */
+export function kindOf(path: string, fm: Record<string, unknown>, url: string, parsed: ParsedClip[]): Kind {
+	const p = path.toLowerCase();
+	const type = typeof fm.type === "string" ? fm.type.trim().toLowerCase() : "";
+	const named = OBSI_TYPES[type];
+	if (named) return named;
+	// An Obsi note with a type this version does not know: go by the app's name in it.
+	if (fm.obsi_id != null || /^obsi/.test(type)) {
+		if (/^obsitube-(movie|film)/.test(type)) return "film";
+		if (/^obsitube-(episode|show|series)/.test(type)) return "show";
+		if (/^obsilearn/.test(type)) return "course";
+		if (/^obsiread/.test(type)) return /book/.test(type) ? "book" : "article";
+		if (/^obsitube/.test(type)) return "video";
+	}
+	if (parsed.some((c) => c.format === "bible") || /(^|\/)bible\//.test(p)) return "bible";
+	if (type.includes("obsilearn") || parsed.some((c) => c.link.startsWith("obsilearn:"))) return "course";
+	if (parsed.some((c) => c.link.startsWith("obsitube://movie"))) return "film";
+	if (fm["readest-hash"] || parsed.some((c) => c.format === "readest" || c.format === "readest-old") || /(^|\/)(readest|books?)\//.test(p)) return "book";
+	if (type.includes("podcast") || /podcast/.test(p)) return "podcast";
+	if (/youtube\.com|youtu\.be|vimeo\.com/.test(url) || parsed.some((c) => /youtube\.com|youtu\.be|^obsitube:\/\/watch/.test(c.link))) return "video";
+	if (url || parsed.some((c) => c.format === "obsiread")) return "article";
+	return "note";
+}
+
 export const COLORS = ["yellow", "red", "green", "blue", "purple", "orange", "pink"];
 
 /** Where a clip sits: one note can hold many clips, and one clip can sit in more than one note. */

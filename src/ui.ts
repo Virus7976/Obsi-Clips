@@ -11,6 +11,8 @@ export const kindName = (k: Kind) => KINDS.find((x) => x.id === k)?.name.replace
 
 const KIND_ICON: Record<Kind, string> = {
 	video: "play-circle",
+	film: "clapperboard",
+	show: "tv",
 	article: "newspaper",
 	book: "book-open",
 	bible: "book-marked",
@@ -275,7 +277,7 @@ export function clipMenu(plugin: ClipsPlugin, c: Clip, at: MouseEvent | { x: num
 		);
 	}
 	const link = originalLink(p, c);
-	if (link) m.addItem((i) => i.setSection("open").setTitle(p.where ? `Open the original at ${p.where}` : "Open the original").setIcon("external-link").onClick(() => openLink(link)));
+	if (link) m.addItem((i) => i.setSection("open").setTitle(p.where ? `Open the original at ${p.where}` : "Open the original").setIcon("external-link").onClick(() => plugin.openUrl(link)));
 	if (c.uses.length) m.addItem((i) => i.setSection("open").setTitle(`Show uses (${c.uses.length})`).setIcon("list").onClick(() => new UsesModal(plugin, c).open()));
 	m.addItem((i) => i.setSection("keep").setTitle(st.star ? "Unstar" : "Star").setIcon(st.star ? "star-off" : "star").onClick(() => plugin.toggleStar(c)));
 	m.addItem((i) => i.setSection("keep").setTitle("Edit tags…").setIcon("tags").onClick(() => new TagsModal(plugin, [c]).open()));
@@ -296,8 +298,9 @@ export function likeQuery(c: Clip): string {
 	return c.words.filter((w) => w.length > 4 && !seen.has(w) && seen.add(w)).slice(0, 3).join(" ");
 }
 
-export function openLink(url: string): void {
-	window.open(url, "_blank");
+export function openLink(url: string, plugin?: ClipsPlugin): void {
+	if (plugin) plugin.openUrl(url);
+	else window.open(url, "_blank");
 }
 
 // ---------------------------------------------------------------------------

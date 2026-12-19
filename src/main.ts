@@ -16,6 +16,7 @@ import type { AiTarget } from "./ai";
 import { ClipStore } from "./store";
 import { MeaningIndex } from "./meaning";
 import { keywords, normalize, plural } from "./text";
+import { linkToOpen } from "./links";
 import { NotePicker, UsesModal } from "./ui";
 
 export default class ClipsPlugin extends Plugin {
@@ -598,7 +599,12 @@ export default class ClipsPlugin extends Plugin {
 
 	openOriginal(c: Clip, p: Place = c.places[0]) {
 		const url = originalLink(p, c);
-		if (url) window.open(url, "_blank");
+		if (url) this.openUrl(url);
+	}
+
+	/** Opens a clip's original. On a phone, an Obsi app's link (and, with the setting on, a YouTube video) opens in the app. */
+	openUrl(url: string) {
+		window.open(linkToOpen(url, Platform.isMobile, this.settings.openInApp), "_blank");
 	}
 
 	// -----------------------------------------------------------------------
