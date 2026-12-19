@@ -1,6 +1,8 @@
 # What's new
 
-## Unreleased
+## 1.1.0 (19 Dec 2026)
+
+**Clips reads the new notes from ObsiTube, ObsiRead and ObsiLearn.**
 
 Notes from the Obsi apps
 - A note you wrote with no highlighted words, like "- [2:05](link) the drums come in here", is a clip now. So is ObsiRead's "- note".
@@ -10,6 +12,7 @@ Notes from the Obsi apps
 - Clips reads what a note is from its type, so an ObsiRead book is a book and an ObsiTube movie is a film, wherever the note is.
 - Clips uses the id the app already gave a highlight (^hl-…) and never adds a second one. Links to the highlight from the app's notes now find it.
 - Pictures under a quote are no longer read as your note.
+- Your own paragraph after a highlight's id stays yours. It is not read as part of the clip.
 
 Opening the original
 - New setting, Open Obsi links in the app: on a phone or tablet, a YouTube video opens in ObsiTube. Off at first, since the link goes nowhere without ObsiTube.
