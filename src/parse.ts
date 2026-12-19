@@ -371,16 +371,30 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 				while (j < lines.length && lines[j].trim() === "") j++;
 				const para: string[] = [];
 				let k = j;
+				// A block id ends the clip: the note is what comes before it, and what comes after it is yours, outside the clip.
+				let closed = false;
 				if (j > i && j - i <= 2) {
 					while (k < lines.length) {
 						const l = lines[k];
 						if (/^(>|#{1,6}\s|- \[\d|---\s*$|\s*```)/.test(l) || nextNoteItem(l, k === j)) break;
+						const own = OWN_ID.exec(l);
+						if (own) {
+							blockId = blockId || own[1];
+							k++;
+							closed = true;
+							break;
+						}
 						if (CONTEXT_LINE.test(l)) {
 							// A context line in the note's place belongs to the context, and so does what follows it.
 							const c = contextAt(lines, k);
 							if (c) {
 								context.push(...c.lines);
 								k = c.end + 1;
+								// The app's ^hl- id is in it: the clip ends with this context.
+								if (c.lines.some((x) => /\^hl-[A-Za-z0-9]+\s*$/.test(x))) {
+									closed = true;
+									break;
+								}
 								continue;
 							}
 						}
@@ -397,6 +411,11 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 						}
 						para.push(l);
 						k++;
+						// An id at the end of a note line ends the note there too.
+						if (BLOCK_ID.test(l)) {
+							closed = true;
+							break;
+						}
 					}
 				}
 				if (k > j) {
@@ -413,7 +432,7 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 					i = k;
 				}
 				// Today's apps put the context after the note.
-				const late = contextAt(lines, i);
+				const late = closed ? null : contextAt(lines, i);
 				if (late) {
 					context.push(...late.lines);
 					end = late.end;

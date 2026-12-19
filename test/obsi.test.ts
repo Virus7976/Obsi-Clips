@@ -225,3 +225,30 @@ test("in an Obsi note, a list item that starts with an ordinary link is not a no
 	const body = [...FM_VIDEO, "- [Their website](https://ex.com) has more on this topic"].join("\n");
 	assert.equal(parseClips(body).length, 0);
 });
+
+// A block id ends the clip: a paragraph after the ^hl- line is the user's own, outside the clip.
+test("a paragraph after the ^hl- line is not the note (ObsiTube, movie, ObsiRead)", () => {
+	const after = ["", "My own paragraph about something else.", "", "And another one."];
+	const shapes: [string, string[]][] = [
+		["obsi", [...FM_VIDEO, "> ==🟡Tomorrow was never a day.==", "> [15:35](obsitube://watch?v=abc123&t=935)", "", "My note. #time", "", "^hl-a1", ...after]],
+		["movie", ["---", "obsi_id: m42", "type: obsitube-movie", "---", "", "> ==🟡Don't get attached.==", "> [1:23:45](<obsitube://movie/heat?t=5025>)", "", "The heat rule.", "^hl-a1", ...after]],
+		["obsiread", ["---", "obsi_id: r1", "type: obsiread-article", "---", "", "> ==🟡Small habits add up.== [↗](https://x.com/a)", "", "My note. #time ^hl-a1", ...after]],
+	];
+	for (const [name, lines] of shapes) {
+		const got = parseClips(lines.join("\n"));
+		assert.equal(got.length, 1, name);
+		const c = got[0];
+		assert.equal(c.blockId, "hl-a1", name);
+		assert.ok(!/paragraph|another/.test(c.note), name + ": " + c.note);
+		assert.ok(c.note.startsWith(name === "movie" ? "The heat rule." : "My note."), name);
+		assert.equal(lines[c.endLine].includes("^hl-a1"), true, name);
+	}
+});
+
+test("a paragraph after a context box and its ^hl- line is not the note either", () => {
+	const body = ["> ==🟡Tomorrow was never a day.== [↗](https://x)", "", "My note.", "", "**Context:** Words around it. ^hl-a1", "", "**Linked:** [[#^hl-b2|Other]]: Both.", "", "My own paragraph after it."].join("\n");
+	const [c] = parseClips(body);
+	assert.equal(c.note, "My note.");
+	assert.equal(c.blockId, "hl-a1");
+	assert.equal(c.endLine, 6);
+});
