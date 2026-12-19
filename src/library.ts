@@ -26,6 +26,8 @@ export class LibraryView extends ItemView {
 	/** What AI found when asked to search deeper, after the results from this device. */
 	private deep: Hit[] = [];
 	private shown = 0;
+	private typeTimer = 0;
+	private closed = false;
 	private selecting = false;
 	private selected = new Set<string>();
 	private collapsed = new Set<string>();
@@ -85,21 +87,23 @@ export class LibraryView extends ItemView {
 		const search = row.createDiv({ cls: "search-input-container document-search-input" });
 		this.searchEl = search.createEl("input", { attr: { type: "search", placeholder: "Search clips, #tag, is:unused", "aria-label": "Search clips", enterkeyhint: "search", spellcheck: "false" } });
 		this.searchEl.value = this.q.text;
-		const clear = search.createDiv({ cls: "search-input-clear-button", attr: { "aria-label": "Clear search" } });
+		const clear = search.createDiv({ cls: "search-input-clear-button", attr: { "aria-label": "Clear search", role: "button" } });
 		clear.addEventListener("click", () => {
 			this.searchEl.value = "";
 			this.onSearch();
 			this.searchEl.focus();
 		});
 		this.countEl = search.createDiv({ cls: "document-search-count" });
+		// Waits for a short pause in typing, so a big library does not redraw on every letter.
 		this.searchEl.addEventListener("input", () => {
-			this.onSearch();
+			window.clearTimeout(this.typeTimer);
+			this.typeTimer = window.setTimeout(() => this.onSearch(), this.plugin.store.clips.length > 1500 ? 140 : 40);
 		});
 
 		this.chipsEl = root.createDiv({ cls: "oc-chips" });
 		this.selectBar = root.createDiv({ cls: "oc-select-bar is-hidden" });
 		this.listEl = root.createDiv({ cls: "oc-list", attr: { role: "feed", "aria-label": "Clips" } });
-		const keys = { plugin: this.plugin, list: this.listEl, search: this.searchEl, all: () => this.more?.(Infinity), deeper: () => this.searchDeeper() };
+		const keys = { plugin: this.plugin, list: this.listEl, search: this.searchEl, all: () => this.more?.(1000), deeper: () => this.searchDeeper(), flush: () => this.flushSearch() };
 		this.registerDomEvent(this.searchEl, "keydown", searchKeys(keys, () => {
 			this.searchEl.value = "";
 			this.onSearch();
@@ -119,7 +123,18 @@ export class LibraryView extends ItemView {
 	}
 
 	async onClose() {
+		this.closed = true;
 		this.observer?.disconnect();
+		window.clearTimeout(this.redrawTimer);
+		window.clearTimeout(this.meaningTimer);
+		window.clearTimeout(this.typeTimer);
+	}
+
+	/** Runs a search that is waiting for a pause in typing, now. */
+	private flushSearch() {
+		if (this.searchEl.value === this.q.text) return;
+		window.clearTimeout(this.typeTimer);
+		this.onSearch();
 	}
 
 	private saveQuery() {
@@ -139,6 +154,7 @@ export class LibraryView extends ItemView {
 	}
 
 	private refreshSoon() {
+		if (this.closed) return;
 		window.clearTimeout(this.redrawTimer);
 		this.redrawTimer = window.setTimeout(() => this.refresh(), 150);
 	}
@@ -158,7 +174,8 @@ export class LibraryView extends ItemView {
 		if (words && words !== this.deepFor && this.plugin.meaning.usable("search")) this.nearLocal(words);
 		this.drawHead();
 		const scroll = this.listEl.scrollTop;
-		this.draw();
+		// A redraw that is not a new search keeps as many cards as were drawn, so the place is kept too.
+		this.draw(!reset);
 		if (!reset) this.listEl.scrollTop = scroll;
 		else this.listEl.scrollTop = 0;
 		if (words && this.plugin.ai.usable() && this.plugin.settings.ai.meaning && words !== this.meaningFor && !this.plugin.meaning.usable("search")) {
@@ -330,7 +347,7 @@ export class LibraryView extends ItemView {
 				.onClick(() => {
 					const items = store.allTags().filter((t) => !q.tags.includes(t.tag)).map((t) => ({ label: "#" + t.tag, hint: String(t.count), value: t.tag }));
 					new ListPicker(this.app, items, (v) => {
-						q.tags.push(v);
+						q.tags = [...q.tags, v];
 						apply();
 					}, "Pick a tag").open();
 				}),
@@ -344,7 +361,7 @@ export class LibraryView extends ItemView {
 				.onClick(() => {
 					const items = store.allSources().filter((x) => !q.sources.includes(x.path)).map((x) => ({ label: x.title, hint: String(x.count), value: x.path }));
 					new ListPicker(this.app, items, (v) => {
-						q.sources.push(v);
+						q.sources = [...q.sources, v];
 						apply();
 					}, "Pick a source").open();
 				}),
@@ -400,13 +417,13 @@ export class LibraryView extends ItemView {
 	/** Draws more of the list: a page, or every card left. */
 	private more: ((n?: number) => void) | null = null;
 
-	private draw() {
+	private draw(keep = true) {
 		const back = holdFocus(this.listEl);
-		this.drawNow();
+		this.drawNow(keep ? this.shown : 0);
 		back();
 	}
 
-	private drawNow() {
+	private drawNow(keepShown = 0) {
 		const list = this.listEl;
 		this.observer?.disconnect();
 		list.empty();
@@ -533,7 +550,7 @@ export class LibraryView extends ItemView {
 		}, { root: list, rootMargin: "600px" });
 		this.observer.observe(sentinel);
 		this.more = more;
-		more();
+		more(Math.max(PAGE, keepShown));
 	}
 
 	private card(parent: HTMLElement, h: Hit) {
@@ -582,7 +599,12 @@ export class LibraryView extends ItemView {
 
 	/** Draws the whole list, then moves it to where AI's part starts. */
 	private showAi() {
-		this.more?.(Infinity);
+		// Draws only as far as AI's part, never the whole library at once.
+		for (let n = 0; n < 60 && !this.listEl.querySelector(".oc-ai-start"); n++) {
+			const before = this.shown;
+			this.more?.(PAGE);
+			if (this.shown === before) break;
+		}
 		this.listEl.querySelector(".oc-ai-start")?.scrollIntoView({ block: "start" });
 	}
 
@@ -591,11 +613,16 @@ export class LibraryView extends ItemView {
 		this.deepFor = words;
 		this.draw();
 		if (jump) this.showAi();
-		await this.addMeaning(words);
-		this.meaningLooking = "";
-		this.meaningFor = words;
-		this.draw();
-		if (jump && this.deepFor === words) this.showAi();
+		try {
+			await this.addMeaning(words);
+		} finally {
+			this.meaningLooking = "";
+			this.meaningFor = words;
+			if (!this.closed) {
+				this.draw();
+				if (jump && this.deepFor === words) this.showAi();
+			}
+		}
 	}
 
 	focusSearch() {
@@ -751,10 +778,10 @@ function toolButton(bar: HTMLElement, cls: string, icon: string, label: string, 
 	setIcon(b.createSpan({ cls: "text-button-icon" }), icon);
 	const text = b.createSpan({ cls: "text-button-label", text: label });
 	const flair = b.createSpan({ cls: "flair toolbar-badge is-hidden" });
-	// Menus open under the button, from a click or from the keyboard.
+	// Menus open under the button, from a click or from the keyboard, in the window the button is in.
 	const open = () => {
 		const r = b.getBoundingClientRect();
-		click(new MouseEvent("click", { clientX: r.left, clientY: r.bottom }));
+		click(new MouseEvent("click", { clientX: r.left, clientY: r.bottom, view: b.win }));
 	};
 	b.addEventListener("click", open);
 	b.addEventListener("keydown", (e) => {

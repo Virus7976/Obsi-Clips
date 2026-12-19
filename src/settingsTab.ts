@@ -270,7 +270,7 @@ export class ClipsSettingTab extends PluginSettingTab {
 									action: () =>
 										new FolderPicker(this.app, (f) => {
 											if (s.ignoreFolders.includes(f.path)) return;
-											s.ignoreFolders.push(f.path);
+											s.ignoreFolders = [...s.ignoreFolders, f.path];
 											void this.plugin.saveNow().then(() => {
 												void store.rebuild();
 												this.update();

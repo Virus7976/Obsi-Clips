@@ -1,15 +1,14 @@
-import { ItemView, MarkdownRenderer, MarkdownView, Menu, Notice, Platform, Plugin, TFile, type Editor, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
+import { ItemView, MarkdownRenderer, MarkdownView, Menu, Notice, Platform, Plugin, TFile, TFolder, type Editor, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import CHANGELOG from "../CHANGELOG.md";
 import { Ai } from "./ai";
 import { badgeExtension, badgePostProcessor, redrawBadges } from "./badges";
-import { originalLink, putInEditor, Target, wayById, wayString, wayText, wayTextNow } from "./insert";
+import { appendTo, originalLink, Target, wayById, wayString, wayText, wayTextNow } from "./insert";
 import { LIBRARY_VIEW, LibraryView } from "./library";
 import { ClipSuggest, SetupModal, TidyModal } from "./modals";
 import { type Clip, type Place, type Query } from "./model";
 import { PANEL_VIEW, PanelView } from "./panel";
 import { Relater } from "./relate";
 import { mergeData, PHONE_SECRET, type PluginData, type Settings } from "./settings";
-import { addFootnote } from "./ways";
 import { PartPicker } from "./picker";
 import { ClipsSettingTab } from "./settingsTab";
 import { AiSetupModal, finishPhoneLink } from "./aiSetup";
@@ -26,6 +25,9 @@ export default class ClipsPlugin extends Plugin {
 	meaning!: MeaningIndex;
 	target!: Target;
 	private saveTimer = 0;
+	/** data.json has changes not yet written. */
+	private unsaved = false;
+	private unloaded = false;
 	private settingTab!: ClipsSettingTab;
 	private autoTagging = false;
 
@@ -33,7 +35,7 @@ export default class ClipsPlugin extends Plugin {
 	settings!: Settings;
 
 	async onload() {
-		this.data = mergeData(await this.loadData());
+		this.data = mergeData(await this.loadSafely());
 		this.settings = this.data.settings;
 		this.target = new Target(this.app);
 		this.ai = new Ai(this.app, () => this.data, () => this.saveSoon());
@@ -59,8 +61,16 @@ export default class ClipsPlugin extends Plugin {
 		this.registerEvent(this.app.vault.on("modify", (f) => f instanceof TFile && f.extension === "md" && this.store.noteChanged(f.path)));
 		this.registerEvent(this.app.vault.on("create", (f) => f instanceof TFile && f.extension === "md" && this.store.noteChanged(f.path)));
 		this.registerEvent(this.app.vault.on("delete", (f) => f instanceof TFile && this.store.noteDeleted(f.path)));
-		this.registerEvent(this.app.vault.on("rename", (f, old) => f instanceof TFile && this.store.noteRenamed(f.path, old)));
-		this.registerEvent(this.app.metadataCache.on("resolved", () => this.store.usesSoon()));
+		this.registerEvent(this.app.vault.on("rename", (f, old) => {
+			if (f instanceof TFile) this.store.noteRenamed(f.path, old);
+			else if (f instanceof TFolder) this.folderRenamed(f.path, old);
+		}));
+		this.registerEvent(this.app.metadataCache.on("resolved", () => {
+			this.store.metaReady();
+			this.store.usesSoon();
+		}));
+		// A clip note's details (title, author, tags) can change without its clips changing.
+		this.registerEvent(this.app.metadataCache.on("changed", (f) => this.store.isSource(f.path) && this.store.noteChanged(f.path)));
 		this.registerEvent(this.store.on("change", () => redrawBadges(this)));
 		this.registerEvent(this.meaning.on("state", () => {
 			this.settingTab.update();
@@ -72,9 +82,77 @@ export default class ClipsPlugin extends Plugin {
 	}
 
 	onunload() {
+		this.unloaded = true;
+		this.store.stop();
 		this.meaning.stop();
 		window.clearTimeout(this.saveTimer);
-		void this.saveData(this.data);
+		// Only write what changed here: an untouched copy must not undo what another device synced.
+		if (this.unsaved) void this.saveData(this.data);
+	}
+
+	/**
+	 * Reads data.json. A file that is there but cannot be read (a broken sync) is kept as data.json.bak
+	 * before anything is written over it, and you are told.
+	 */
+	private async loadSafely(): Promise<unknown> {
+		let raw: unknown = null;
+		try {
+			raw = await this.loadData();
+		} catch {
+			raw = null;
+		}
+		if (raw && typeof raw === "object") return raw;
+		const dir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/clips`;
+		const file = `${dir}/data.json`;
+		try {
+			const adapter = this.app.vault.adapter;
+			if (await adapter.exists(file)) {
+				const text = await adapter.read(file);
+				if (text.trim()) {
+					await adapter.write(`${dir}/data.json.bak`, text);
+					new Notice("Clips could not read its saved settings. A copy is kept as data.json.bak in the plugin folder. Clips starts with its defaults.", 15000);
+				}
+			}
+		} catch {
+			// Nothing to keep.
+		}
+		return raw;
+	}
+
+	/** data.json was changed by sync from another device: use it, and show it. */
+	async onExternalSettingsChange() {
+		let raw: unknown;
+		try {
+			raw = await this.loadData();
+		} catch {
+			return;
+		}
+		if (!raw || typeof raw !== "object") return;
+		const before = this.data.settings;
+		const fresh = mergeData(raw);
+		window.clearTimeout(this.saveTimer);
+		this.unsaved = false;
+		// The same object stays in use everywhere, so its contents are swapped in place.
+		Object.assign(this.data, fresh);
+		this.settings = this.data.settings;
+		const changed = (k: keyof Settings) => JSON.stringify(before[k]) !== JSON.stringify(this.settings[k]);
+		if ((["scope", "folders", "ignoreFolders", "marks", "plainQuotes", "minWords", "countQuotes"] as const).some(changed)) void this.store.rebuild();
+		else this.store.trigger("change");
+		this.settingTab.update();
+		this.redrawPanel();
+		redrawBadges(this);
+	}
+
+	/** A folder was renamed: clip folders and folders left out follow it. */
+	private folderRenamed(path: string, old: string) {
+		const move = (list: string[]) => list.map((d) => (d === old ? path : d.startsWith(old + "/") ? path + d.slice(old.length) : d));
+		const folders = move(this.settings.folders);
+		const ignore = move(this.settings.ignoreFolders);
+		if (folders.join("\n") === this.settings.folders.join("\n") && ignore.join("\n") === this.settings.ignoreFolders.join("\n")) return;
+		this.settings.folders = folders;
+		this.settings.ignoreFolders = ignore;
+		this.saveSoon();
+		this.settingTab.update();
 	}
 
 	private async start() {
@@ -94,12 +172,16 @@ export default class ClipsPlugin extends Plugin {
 	}
 
 	saveSoon() {
+		if (this.unloaded) return;
+		this.unsaved = true;
 		window.clearTimeout(this.saveTimer);
-		this.saveTimer = window.setTimeout(() => void this.saveData(this.data), 600);
+		this.saveTimer = window.setTimeout(() => void this.saveNow(), 600);
 	}
 
 	async saveNow() {
+		if (this.unloaded) return;
 		window.clearTimeout(this.saveTimer);
+		this.unsaved = false;
 		await this.saveData(this.data);
 	}
 
@@ -354,62 +436,101 @@ export default class ClipsPlugin extends Plugin {
 
 	/** Puts a clip in the note you write in. `way` is a way's id (default: Enter's way); `part` the picked words. */
 	async putClip(c: Clip, way?: string, place?: Place, part = "") {
-		// No note to put it in: pick one, rather than stop.
+		// No note to put it in: pick one, rather than stop. The words and the way picked go with it.
 		if (!this.target.file()) {
-			this.putInOther(c);
+			this.putInOther(c, way, place, part);
 			return false;
 		}
-		const ok = await this.target.put(c, wayById(this.settings, way), this.settings, place, part);
-		if (ok) {
-			this.store.setState(c.id, { ...this.store.state(c.id), put: Date.now() });
-			new Notice("Clip put in " + (this.target.file()?.basename ?? "the note"));
+		try {
+			const ok = await this.target.put(c, wayById(this.settings, way), this.settings, place, part);
+			if (ok) {
+				this.store.setState(c.id, { ...this.store.state(c.id), put: Date.now() });
+				new Notice("Clip put in " + (this.target.file()?.basename ?? "the note"));
+			}
+			return ok;
+		} catch (e) {
+			new Notice("Could not put the clip in: " + errorText(e));
+			return false;
 		}
-		return ok;
 	}
 
 	/** Puts a clip at the end of a note that may not be open. */
-	async putInFile(c: Clip, f: TFile): Promise<boolean> {
+	async putInFile(c: Clip, f: TFile, way?: string, place?: Place, part = ""): Promise<boolean> {
 		if (c.places.some((p) => p.path === f.path)) {
 			new Notice("This clip is already in that note.");
 			return false;
 		}
-		const open = this.app.workspace.getLeavesOfType("markdown").map((l) => l.view).find((v): v is MarkdownView => v instanceof MarkdownView && v.file === f && v.getMode() === "source");
-		const body = open ? open.editor.getValue() : await this.app.vault.read(f);
-		const t = await wayText(this.app, c, wayById(this.settings), f.path, this.settings, undefined, "", body);
-		if (open) putInEditor(open.editor, t);
-		else
-			await this.app.vault.process(f, (b) => {
-				const out = b.replace(/\s*$/, "") + "\n\n" + t.text + "\n";
-				return t.footnote ? addFootnote(out, t.footnote) : out;
-			});
-		this.store.setState(c.id, { ...this.store.state(c.id), put: Date.now() });
-		new Notice("Clip put in " + f.basename);
-		return true;
+		try {
+			const open = this.app.workspace.getLeavesOfType("markdown").map((l) => l.view).find((v): v is MarkdownView => v instanceof MarkdownView && v.file === f && v.getMode() === "source");
+			const body = open ? open.editor.getValue() : await this.app.vault.read(f);
+			const t = await wayText(this.app, c, wayById(this.settings, way), f.path, this.settings, place, part, body);
+			if (open) {
+				// At the end of the note, never at a cursor left somewhere in a tab you are not looking at.
+				const now = open.editor.getValue();
+				const next = appendTo(now, t);
+				const keep = commonStart(now, next);
+				open.editor.replaceRange(next.slice(keep), open.editor.offsetToPos(keep), open.editor.offsetToPos(now.length));
+			} else await this.app.vault.process(f, (b) => appendTo(b, t));
+			this.store.setState(c.id, { ...this.store.state(c.id), put: Date.now() });
+			new Notice("Clip put in " + f.basename);
+			return true;
+		} catch (e) {
+			new Notice("Could not put the clip in: " + errorText(e));
+			return false;
+		}
 	}
 
-	putInOther(c: Clip) {
-		new NotePicker(this.app, (f) => void this.putInFile(c, f)).open();
+	putInOther(c: Clip, way?: string, place?: Place, part = "") {
+		new NotePicker(this.app, (f) => void this.putInFile(c, f, way, place, part)).open();
 	}
 
-	/** The quote text, used for drag and drop. */
+	/** The quote text, used for drag and drop. Footnotes number on from the note you write in. */
 	quoteText(c: Clip, fromPath: string): string {
-		return wayTextNow(this.app, c, wayById(this.settings), fromPath, this.settings);
+		return wayTextNow(this.app, c, wayById(this.settings), fromPath, this.settings, undefined, this.target.view()?.editor.getValue() ?? "");
+	}
+
+	/** Copies text, from whichever window you are in. */
+	private async copyText(text: string): Promise<boolean> {
+		try {
+			await activeWindow.navigator.clipboard.writeText(text);
+			return true;
+		} catch {
+			try {
+				await navigator.clipboard.writeText(text);
+				return true;
+			} catch (e) {
+				new Notice("Could not copy: " + errorText(e));
+				return false;
+			}
+		}
 	}
 
 	/** Copies a clip: "text" is the words only; any other value is a way's id ("" = Enter's way). */
-	async copyClip(c: Clip, how = "", part = "") {
+	async copyClip(c: Clip, how = "", part = "", place?: Place) {
 		const from = this.target.file()?.path ?? "";
 		const way = wayById(this.settings, how);
-		const text = how === "text" ? part || c.text : await wayString(this.app, c, way, from, this.settings, undefined, part);
-		await navigator.clipboard.writeText(text);
-		new Notice(how === "text" ? "Clip text copied" : `Copied as ${way.name.toLowerCase()}`);
+		const body = this.target.view()?.editor.getValue() ?? "";
+		let text: string;
+		try {
+			text = how === "text" ? part || c.text : await wayString(this.app, c, way, from, this.settings, place, part, body);
+		} catch (e) {
+			new Notice("Could not copy: " + errorText(e));
+			return;
+		}
+		if (await this.copyText(text)) new Notice(how === "text" ? "Clip text copied" : `Copied as ${way.name.toLowerCase()}`);
 	}
 
 	async copyMany(clips: Clip[]) {
 		const from = this.target.file()?.path ?? "";
-		const parts = clips.map((c) => wayTextNow(this.app, c, wayById(this.settings), from, this.settings));
-		await navigator.clipboard.writeText(parts.join("\n\n"));
-		new Notice(`Copied ${plural(clips.length, "clip")}`);
+		// Each footnote takes the next number: the text so far counts.
+		let done = this.target.view()?.editor.getValue() ?? "";
+		const parts: string[] = [];
+		for (const c of clips) {
+			const t = wayTextNow(this.app, c, wayById(this.settings), from, this.settings, undefined, done);
+			parts.push(t);
+			done += "\n\n" + t;
+		}
+		if (await this.copyText(parts.join("\n\n"))) new Notice(`Copied ${plural(clips.length, "clip")}`);
 	}
 
 	toggleStar(c: Clip) {
@@ -495,6 +616,8 @@ export default class ClipsPlugin extends Plugin {
 			if (!todo.length) return;
 			const ideas = await this.ai.tagIdeas(todo.map((c) => ({ id: c.id, text: c.text, note: c.places[0].note })), this.store.allTags().map((t) => t.tag));
 			for (const c of todo) {
+				// Only clips AI answered for are done; the rest are asked again next time (offline, too many asks).
+				if (!(c.id in ideas)) continue;
 				this.data.memo.tagged.push(c.id);
 				const tags = ideas[c.id];
 				if (tags?.length) {
@@ -613,4 +736,16 @@ class WhatsNewView extends ItemView {
 			});
 		}
 	}
+}
+
+/** The text of an error, for a notice. */
+function errorText(e: unknown): string {
+	return e instanceof Error ? e.message : String(e);
+}
+
+/** How many characters two texts share at the start. */
+function commonStart(a: string, b: string): number {
+	let i = 0;
+	while (i < a.length && i < b.length && a[i] === b[i]) i++;
+	return i;
 }

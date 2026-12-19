@@ -2,7 +2,9 @@
 import { MarkdownView, Notice, TFile, type App, type Editor, type WorkspaceLeaf } from "obsidian";
 import type { Clip, Place } from "./model";
 import type { Settings } from "./settings";
-import { addFootnote, fillTemplate, nextFootnote, pageOf, PRESET_WAYS, timeOf, usesField, type Way } from "./ways";
+import { parseClips } from "./parse";
+import { normalize } from "./text";
+import { addFootnote, appendText, eolOf, fillTemplate, nextFootnote, pageOf, PRESET_WAYS, timeOf, usesField, type Way } from "./ways";
 /** The link to the place in the original (the video moment, the page), when there is one. */
 export function originalLink(p: Place, c: Clip): string {
 	if (p.link) return p.link;
@@ -34,8 +36,8 @@ function today(): string {
  */
 export async function wayText(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p = c.places[0], part = "", body = ""): Promise<WayText> {
 	const w = partWay(c, way, s, part);
-	const id = usesField(w, "blocklink") || usesField(w, "embed") ? await ensureBlockId(app, p) : p.blockId;
-	return fillWay(app, c, w, fromPath, s, p, part, body, id);
+	const id = usesField(w, "blocklink") || usesField(w, "embed") ? await ensureBlockId(app, p, c.text) : p.blockId;
+	return fillWay(app, c, w, fromPath, s, p, part, body, id, false);
 }
 
 /** True when the picked words are all of the clip. */
@@ -51,24 +53,33 @@ function partWay(c: Clip, way: Way, s: Settings, part: string): Way {
 	return { ...q, inline: false, template: q.template.replace(/\{\{\s*link\s*\}\}/gi, "{{blocklink}}") };
 }
 
-/** The same with no file change: a way that needs a new block id links the note instead. For drag and drop. */
-export function wayTextNow(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p = c.places[0]): string {
-	const t = fillWay(app, c, way, fromPath, s, p, "", "", p.blockId || null);
+/**
+ * The same with no file change, for drag and drop and copying many: a way that needs a block id the clip does
+ * not have yet is put in as a quote instead. `body` is the text it goes into, for the footnote number.
+ */
+export function wayTextNow(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p = c.places[0], body = ""): string {
+	const t = fillWay(app, c, way, fromPath, s, p, "", body, p.blockId || null, true);
 	return t.footnote ? t.text + "\n\n" + t.footnote : t.text;
 }
 
-function fillWay(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p: Place, part: string, body: string, id: string | null): WayText {
+/** Markdown link text: brackets and backslashes would end or break the link. */
+function linkLabel(t: string): string {
+	return t.replace(/[\\[\]]/g, (m) => "\\" + m);
+}
+
+function fillWay(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p: Place, part: string, body: string, id: string | null, quiet: boolean): WayText {
 	let w = way;
 	const whole = isWhole(c, part);
 	const f = app.vault.getFileByPath(p.path);
 	const url = originalLink(p, c);
 	const isUrl = !!url && /^[a-z][a-z0-9+.-]*:/i.test(url);
 	const fields: Record<string, string> = {
-		text: whole ? c.text : part,
+		// A footnote mark from the clip's own note would point at nothing here.
+		text: (whole ? c.text : part).replace(/\[\^[^\]\s]+\]/g, ""),
 		source: c.source,
 		author: c.author,
 		where: p.where,
-		wherelink: p.where && isUrl ? `[${p.where}](${url.replace(/\)/g, "%29").replace(/ /g, "%20")})` : p.where,
+		wherelink: p.where && isUrl ? `[${linkLabel(p.where)}](${url.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/ /g, "%20")})` : p.where,
 		page: pageOf(p.where),
 		time: timeOf(p.where),
 		url,
@@ -84,17 +95,20 @@ function fillWay(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p: 
 	if (usesField(w, "embed")) {
 		if (id && f) fields.embed = "!" + app.fileManager.generateMarkdownLink(f, fromPath, "#^" + id);
 		else {
-			new Notice("This clip's note is written over by its app, so it is put in as a quote instead.");
-			w = PRESET_WAYS[1];
+			if (!quiet) new Notice(p.writtenOver ? "This clip's note is written over by its app, so it is put in as a quote instead." : "The clip was not found in its note, so it is put in as a quote instead.");
+			w = s.ways.find((x) => x.id === "quote" && !usesField(x, "embed")) ?? PRESET_WAYS[1];
 		}
 	}
-	if (w.inline) fields.text = fields.text.replace(/\s*\n\s*/g, " ");
-	return { text: fillTemplate(w.template, fields).replace(/^\n+|\s+$/g, ""), footnote: w.footnote ? fillTemplate(w.footnote, fields).trim() : "", inline: !!w.inline };
+	// In a line of text, every value must stay on one line, or it breaks the sentence.
+	if (w.inline) for (const k of Object.keys(fields)) fields[k] = fields[k].replace(/\s*\n\s*/g, " ");
+	// A footnote's own lines go on with four spaces, as Markdown needs.
+	const footnote = w.footnote ? fillTemplate(w.footnote, Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.replace(/\n/g, "\n    ")]))).trim() : "";
+	return { text: fillTemplate(w.template, fields).replace(/^\n+|\s+$/g, ""), footnote, inline: !!w.inline };
 }
 
 /** One way as plain text, for copying and dragging: a footnote's line comes after a blank line. */
-export async function wayString(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p = c.places[0], part = ""): Promise<string> {
-	const t = await wayText(app, c, way, fromPath, s, p, part, "");
+export async function wayString(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p = c.places[0], part = "", body = ""): Promise<string> {
+	const t = await wayText(app, c, way, fromPath, s, p, part, body);
 	return t.footnote ? t.text + "\n\n" + t.footnote : t.text;
 }
 
@@ -106,74 +120,135 @@ function newBlockId(body: string): string {
 	}
 }
 
+/** A line that ends a block where a block id cannot go on the same line: a fence, a table row, a list item. */
+function needsOwnLine(line: string): boolean {
+	const l = line.replace(/^(\s*>\s?)+/, "").trim();
+	return /^(`{3,}|~{3,})/.test(l) || /^\|.*\|$/.test(l) || /^([-*+]|\d+[.)])\s/.test(l) || /^#{1,6}\s/.test(l);
+}
+
+/** True when this line starts a new block (so a paragraph ends before it). */
+function startsBlock(line: string): boolean {
+	return !line.trim() || /^\s*(>|#{1,6}\s|[-*+]\s|\d+[.)]\s|```|~~~|\||\^[\w-]+\s*$)/.test(line);
+}
+
 /**
- * Makes sure the clip has a block id in its note, adding one at the end of its first block if needed.
- * Returns null when the note is written over by an app (the id would be lost on the next save).
+ * Makes sure the clip has a block id in its note, adding one at the end of its block if needed. The clip is
+ * looked for again in the note as it is now, so an edit since it was read never puts the id on the wrong line.
+ * Returns null when the note is written over by an app (the id would be lost on the next save), or the clip
+ * is no longer in the note.
  */
-export async function ensureBlockId(app: App, p: Place): Promise<string | null> {
+export async function ensureBlockId(app: App, p: Place, text = ""): Promise<string | null> {
 	if (p.blockId) return p.blockId;
 	if (p.writtenOver) return null;
 	const f = app.vault.getFileByPath(p.path);
 	if (!f) return null;
 	let id = "";
 	await app.vault.process(f, (body) => {
-		const lines = body.split("\n");
-		let end = p.line;
-		if (/^>/.test(lines[p.line] ?? "")) while (end + 1 < lines.length && /^>/.test(lines[end + 1])) end++;
-		else if (p.format === "readest-old") while (end + 1 < lines.length && /^\s{2,}\S/.test(lines[end + 1]) && !/^\s*\*page /i.test(lines[end + 1])) end++;
-		const line = lines[end] ?? "";
+		const eol = eolOf(body);
+		const lines = body.split(/\r?\n/);
+		let start = p.line;
+		let end = Math.max(p.line, p.endLine);
+		let format = p.format;
+		// Is the clip still where it was read? If not, find it again.
+		const want = normalize(text).split(" ").slice(0, 8).join(" ");
+		const here = (a: number, b: number) => a < lines.length && normalize(lines.slice(a, Math.min(b, lines.length - 1) + 1).join(" ")).includes(want);
+		if (want && !here(start, end)) {
+			const norm = normalize(text);
+			const again = parseClips(body).find((x) => normalize(x.text) === norm);
+			if (!again) return body;
+			if (again.blockId) {
+				id = again.blockId;
+				return body;
+			}
+			start = again.line;
+			end = again.endLine;
+			format = again.format;
+		}
+		if (start >= lines.length) return body;
+		end = Math.min(Math.max(end, start), lines.length - 1);
+		// The block goes on to its last line: the rest of a quote, a paragraph, or a list item.
+		if (/^>/.test(lines[start])) while (end + 1 < lines.length && /^>/.test(lines[end + 1])) end++;
+		else if (format === "mark") while (end + 1 < lines.length && !startsBlock(lines[end + 1])) end++;
+		else if (format === "readest-old") while (end + 1 < lines.length && /^\s{2,}\S/.test(lines[end + 1])) end++;
+		const line = lines[end];
 		const has = /\s\^([A-Za-z0-9-]+)\s*$/.exec(line);
 		if (has) {
 			id = has[1];
 			return body;
 		}
+		const next = lines[end + 1] ?? "";
+		const own = /^\^([A-Za-z0-9-]+)\s*$/.exec(next) ?? (!next.trim() ? /^\^([A-Za-z0-9-]+)\s*$/.exec(lines[end + 2] ?? "") : null);
+		if (own && needsOwnLine(line)) {
+			id = own[1];
+			return body;
+		}
 		id = newBlockId(body);
-		const cr = line.endsWith("\r") ? "\r" : "";
-		lines[end] = line.replace(/\r$/, "").replace(/\s+$/, "") + " ^" + id + cr;
-		return lines.join("\n");
+		// After a fence, a table or a list, the id goes on a line of its own, as Obsidian asks.
+		if (needsOwnLine(line)) lines.splice(end + 1, 0, "", "^" + id);
+		else lines[end] = line.replace(/\s+$/, "") + " ^" + id;
+		return lines.join(eol);
 	});
+	if (!id) return null;
 	p.blockId = id;
 	return id;
 }
 
-/** Puts a way's text in an editor: inline at the cursor or on lines of its own, and a footnote line at the end. */
-export function putInEditor(editor: Editor, t: WayText): void {
+/** Where and what to insert for a way's text at the cursor, and where the cursor goes after it. */
+function insertion(editor: Editor, t: WayText): { at: { line: number; ch: number }; text: string; after: { line: number; ch: number } } {
+	// After a selection, never over it: the selection may be what the clip was searched by.
+	const cur = editor.getCursor("to");
+	const line = editor.getLine(cur.line);
+	const before = line.slice(0, cur.ch);
+	const after = line.slice(cur.ch);
 	if (t.inline) {
-		const cur = editor.getCursor("to");
-		const line = editor.getLine(cur.line);
-		const before = line.slice(0, cur.ch);
-		const after = line.slice(cur.ch);
 		const text = (before && !/\s$/.test(before) ? " " : "") + t.text + (after && !/^[\s.,;:!?)]/.test(after) ? " " : "");
-		editor.replaceRange(text, cur);
-		editor.setCursor({ line: cur.line, ch: cur.ch + text.length });
-	} else insertAtCursor(editor, t.text);
-	if (t.footnote) {
-		const cursor = editor.getCursor();
-		const body = editor.getValue();
+		return { at: cur, text, after: { line: cur.line, ch: cur.ch + text.length } };
+	}
+	let pre = "";
+	if (before.trim()) pre = "\n\n";
+	else if (cur.line > 0 && editor.getLine(cur.line - 1).trim()) pre = "\n";
+	const post = after.trim() ? "\n\n" : "\n";
+	const block = pre + t.text + post;
+	return { at: cur, text: block, after: { line: cur.line + block.split("\n").length - 1, ch: 0 } };
+}
+
+/**
+ * Puts a way's text in an editor: inline at the cursor or on lines of its own, and a footnote line at the end.
+ * Both go in as one change, so one undo takes both away.
+ */
+export function putInEditor(editor: Editor, t: WayText): void {
+	const ins = insertion(editor, t);
+	const body = editor.getValue();
+	const keep = body.replace(/\s+$/, "").length;
+	const at = editor.posToOffset(ins.at);
+	if (t.footnote && at < keep) {
 		const next = addFootnote(body, t.footnote);
-		const keep = body.replace(/\s+$/, "").length;
-		editor.replaceRange(next.slice(keep), editor.offsetToPos(keep), editor.offsetToPos(body.length));
-		editor.setCursor(cursor);
+		editor.transaction({
+			changes: [
+				{ from: ins.at, text: ins.text },
+				{ from: editor.offsetToPos(keep), to: editor.offsetToPos(body.length), text: next.slice(keep) },
+			],
+			selection: { from: ins.after },
+		});
+	} else {
+		editor.transaction({ changes: [{ from: ins.at, text: ins.text }], selection: { from: ins.after } });
+		if (t.footnote) {
+			const now = editor.getValue();
+			const k = now.replace(/\s+$/, "").length;
+			editor.transaction({ changes: [{ from: editor.offsetToPos(k), to: editor.offsetToPos(now.length), text: addFootnote(now, t.footnote).slice(k) }], selection: { from: ins.after } });
+		}
 	}
 	editor.focus();
 }
 
 /** Puts text at the cursor on its own lines, with a blank line around it, and moves the cursor after it. */
 export function insertAtCursor(editor: Editor, text: string): void {
-	// After a selection, never over it: the selection may be what the clip was searched by.
-	const cur = editor.getCursor("to");
-	const line = editor.getLine(cur.line);
-	const before = line.slice(0, cur.ch);
-	const after = line.slice(cur.ch);
-	let pre = "";
-	if (before.trim()) pre = "\n\n";
-	else if (cur.line > 0 && editor.getLine(cur.line - 1).trim()) pre = "\n";
-	const post = after.trim() ? "\n\n" : "\n";
-	const block = pre + text + post;
-	editor.replaceRange(block, cur);
-	const lines = block.split("\n");
-	editor.setCursor({ line: cur.line + lines.length - 1, ch: 0 });
-	editor.focus();
+	putInEditor(editor, { text, footnote: "", inline: false });
+}
+
+/** Adds a way's text at the end of a note's text, and its footnote line after the footnotes. */
+export function appendTo(body: string, t: WayText): string {
+	return appendText(body, t.text, t.footnote);
 }
 
 /** Remembers the last note you typed in, so a clip picked in the library or side bar goes there. */
@@ -214,7 +289,7 @@ export class Target {
 			new Notice("Open a note first, then put the clip in.");
 			return false;
 		}
-		if (view.file.path === p.path) {
+		if (c.places.some((x) => x.path === view.file?.path)) {
 			new Notice("This clip is already in this note.");
 			return false;
 		}
@@ -222,10 +297,7 @@ export class Target {
 		const body = source ? view.editor.getValue() : await this.app.vault.read(view.file);
 		const t = await wayText(this.app, c, way, view.file.path, s, p, part, body);
 		if (!source) {
-			await this.app.vault.process(view.file, (b) => {
-				const out = b.replace(/\s*$/, "") + "\n\n" + t.text + "\n";
-				return t.footnote ? addFootnote(out, t.footnote) : out;
-			});
+			await this.app.vault.process(view.file, (b) => appendTo(b, t));
 		} else {
 			putInEditor(view.editor, t);
 		}

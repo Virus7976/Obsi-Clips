@@ -4,7 +4,7 @@ import { QuoteMatcher } from "./match";
 import { type Clip, type ClipState, type Kind, type Place, type Use, type UseHow } from "./model";
 import { isWrittenOver, parseClips, type ParsedClip } from "./parse";
 import type { PluginData } from "./settings";
-import { hashId, keywords, normalize } from "./text";
+import { hashId, keywords, legacyNormalize, normalize } from "./text";
 
 export interface Host {
 	app: App;
@@ -47,7 +47,17 @@ export class ClipStore extends Events {
 	private pending = new Set<string>();
 	private timer = 0;
 	private useTimer = 0;
+	private scanTimer = 0;
 	private generation = 0;
+	/** Each use scan gets a number; an older scan that is still running gives up. */
+	private scanGen = 0;
+	/** A full read of the clip notes is running: changes wait for it. */
+	private building = false;
+	/** Clip notes were renamed or deleted: join the clips again at the next flush. */
+	private dirty = false;
+	/** Notes read before Obsidian had their details (title, author): read again once it has. */
+	private metaMissing = new Set<string>();
+	private stopped = false;
 
 	constructor(private host: Host) {
 		super();
@@ -106,22 +116,31 @@ export class ClipStore extends Events {
 
 	/** Reads every clip note again and counts uses. */
 	async rebuild(): Promise<void> {
+		if (this.stopped) return;
 		const gen = ++this.generation;
 		this.scanning = true;
+		this.building = true;
 		this.trigger("change");
-		this.files.clear();
+		// Read into a new map, so the clips shown stay whole until the new ones are ready.
+		const files = new Map<string, FileClips>();
+		this.metaMissing.clear();
 		const notes = this.app.vault.getMarkdownFiles().filter((f) => this.isSource(f.path));
 		let n = 0;
 		for (const f of notes) {
-			await this.readFile(f);
+			await this.readFile(f, files);
+			if (gen !== this.generation) return;
 			if (++n % 40 === 0) {
 				await sleep();
 				if (gen !== this.generation) return;
 			}
 		}
+		this.files = files;
+		this.building = false;
 		this.merge();
 		this.ready = true;
 		this.trigger("change");
+		// Changes made while reading wait until now.
+		if (this.pending.size) this.flushSoon();
 		await this.scanUses(gen);
 		if (gen === this.generation) {
 			this.scanning = false;
@@ -129,18 +148,37 @@ export class ClipStore extends Events {
 		}
 	}
 
-	private async readFile(f: TFile): Promise<void> {
-		const body = await this.app.vault.cachedRead(f);
-		const parsed = parseClips(body, { marks: this.settings.marks, minWords: this.settings.minWords, plainQuotes: this.settings.plainQuotes });
-		if (!parsed.length) {
-			this.files.delete(f.path);
+	/** Stops every timer and scan. Called when the plugin unloads. */
+	stop(): void {
+		this.stopped = true;
+		this.generation++;
+		this.scanGen++;
+		window.clearTimeout(this.timer);
+		window.clearTimeout(this.useTimer);
+		window.clearTimeout(this.scanTimer);
+	}
+
+	private async readFile(f: TFile, into = this.files): Promise<void> {
+		let body: string;
+		try {
+			body = await this.app.vault.cachedRead(f);
+		} catch {
+			// Deleted or moved while it was being read.
+			into.delete(f.path);
 			return;
 		}
-		this.files.set(f.path, { mtime: f.stat.mtime, parsed, writtenOver: isWrittenOver(body), meta: this.metaOf(f, parsed) });
+		const parsed = parseClips(body, { marks: this.settings.marks, minWords: this.settings.minWords, plainQuotes: this.settings.plainQuotes });
+		if (!parsed.length) {
+			into.delete(f.path);
+			return;
+		}
+		into.set(f.path, { mtime: f.stat.mtime, parsed, writtenOver: isWrittenOver(body), meta: this.metaOf(f, parsed) });
 	}
 
 	private metaOf(f: TFile, parsed: ParsedClip[]): FileClips["meta"] {
 		const cache: CachedMetadata | null = this.app.metadataCache.getFileCache(f);
+		if (!cache) this.metaMissing.add(f.path);
+		else this.metaMissing.delete(f.path);
 		const fm = (cache?.frontmatter ?? {}) as Record<string, unknown>;
 		const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : Array.isArray(v) ? v.map(str).filter(Boolean).join(", ") : "");
 		const unlink = (s: string) => s.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2").trim();
@@ -149,8 +187,9 @@ export class ClipStore extends Events {
 		const url = str(fm.url ?? fm.source ?? fm.link);
 		let clipped = 0;
 		for (const k of ["dateCreated", "created", "clipped", "date", "readest_updated", "saved"]) {
-			const v = str(fm[k]);
-			const t = v ? Date.parse(v.slice(0, 10)) : NaN;
+			const v = str(fm[k]).trim();
+			// 2024-12-25 or 2024-12-25T10:00 → the day; "December 25, 2023" → read whole.
+			const t = !v ? NaN : /^\d{4}-\d{2}-\d{2}/.test(v) ? Date.parse(v.slice(0, 10)) : Date.parse(v);
 			if (!isNaN(t)) {
 				clipped = t + 12 * 3600000;
 				break;
@@ -203,7 +242,19 @@ export class ClipStore extends Events {
 			}
 			byPath.set(path, here);
 		}
+		const links = this.app.metadataCache.resolvedLinks ?? {};
 		for (const c of byId.values()) {
+			// A clip put in as a quote callout links to the note it came from: that note is the source, the quote a use.
+			const quoteUses = c.places.length > 1 ? c.places.filter((p) => p.format === "quote" && c.places.some((o) => o.path !== p.path && links[p.path]?.[o.path])) : [];
+			if (quoteUses.length && quoteUses.length < c.places.length) {
+				const paths = new Set(quoteUses.map((p) => p.path));
+				c.places = c.places.filter((p) => !paths.has(p.path));
+				for (const path of paths) {
+					const here = byPath.get(path)?.filter((x) => x !== c) ?? [];
+					if (here.length) byPath.set(path, here);
+					else byPath.delete(path);
+				}
+			}
 			if (c.places.some((p) => p.format !== "quote")) {
 				const copies = new Set(c.places.filter((p) => p.format === "quote").map((p) => p.path));
 				if (copies.size) {
@@ -222,6 +273,7 @@ export class ClipStore extends Events {
 			c.tags = [...all.values()];
 			c.words = keywords(c.text + " " + c.places.map((p) => p.note + " " + (p.context ?? "")).join(" "));
 			c.uses = this.byId.get(c.id)?.uses ?? [];
+			this.carryLegacy(c);
 		}
 		this.byId = byId;
 		this.byPath = byPath;
@@ -230,6 +282,42 @@ export class ClipStore extends Events {
 		if (sig !== this.sig) {
 			this.sig = sig;
 			this.matcher = new QuoteMatcher(this.clips.map((c) => ({ id: c.id, norm: c.norm })));
+		}
+	}
+
+	/** Before 0.16.0 a clip's key kept Latin letters only. Moves stars and tags saved under the old key once. */
+	private carryLegacy(c: Clip): void {
+		const clips = this.host.data.clips;
+		if (clips[c.id]) return;
+		const old = legacyNormalize(c.text);
+		if (!old) return;
+		const oldId = hashId(old);
+		if (oldId === c.id || !clips[oldId]) return;
+		clips[c.id] = clips[oldId];
+		delete clips[oldId];
+		this.host.saveSoon();
+	}
+
+	/** A clip's words were edited: its stars, tags and uses go with it to its new key. */
+	private carryEdited(path: string, before: ParsedClip[], after: ParsedClip[]): void {
+		const clips = this.host.data.clips;
+		const was = new Map(before.map((p) => [hashId(normalize(p.text)), p]));
+		const now = new Set(after.map((p) => hashId(normalize(p.text))));
+		for (const p of after) {
+			const id = hashId(normalize(p.text));
+			if (was.has(id) || clips[id]) continue;
+			// The same block id, or the same line with most of the same words.
+			const old = before.find((b) => !now.has(hashId(normalize(b.text))) && ((b.blockId && b.blockId === p.blockId) || (b.line === p.line && sameWords(b.text, p.text) >= 0.6)));
+			if (!old) continue;
+			const oldId = hashId(normalize(old.text));
+			const c = this.byId.get(oldId);
+			// Only when no other note still holds the old words.
+			if (c && c.places.some((x) => x.path !== path)) continue;
+			if (clips[oldId]) {
+				clips[id] = clips[oldId];
+				delete clips[oldId];
+				this.host.saveSoon();
+			}
 		}
 	}
 
@@ -268,13 +356,19 @@ export class ClipStore extends Events {
 
 	/** Counts embeds, block links and pasted text of every clip in every other note. */
 	async scanUses(gen = this.generation): Promise<void> {
+		if (this.stopped) return;
+		const token = ++this.scanGen;
+		const live = () => !this.stopped && gen === this.generation && token === this.scanGen;
 		const cache = (await this.loadCache()) ?? { v: 1, sig: "", files: {} };
-		const fresh: UseCache = { v: 1, sig: this.sig, files: {} };
-		const sameClips = cache.sig === this.sig;
-		this.quoteHits.clear();
+		const sig = this.sig;
+		const matcher = this.matcher;
+		const fresh: UseCache = { v: 1, sig, files: {} };
+		const sameClips = cache.sig === sig;
+		// Count into a new map; the old counts stay on show until this one is whole.
+		const hits = new Map<string, Set<string>>();
 		const notes = this.app.vault.getMarkdownFiles();
 		let n = 0;
-		if (this.settings.countQuotes && !this.matcher.empty) {
+		if (this.settings.countQuotes && !matcher.empty) {
 			for (const f of notes) {
 				// Clip notes are sources, not writing: the same quote in two books is not a use.
 				if (this.ignored(f.path) || this.sourceOnly(f.path)) continue;
@@ -282,21 +376,28 @@ export class ClipStore extends Events {
 				let ids: string[];
 				if (sameClips && old && old[0] === f.stat.mtime && old[1] === f.stat.size) ids = old[2];
 				else {
-					ids = [...this.matcher.find(await this.app.vault.cachedRead(f))];
+					try {
+						ids = [...matcher.find(await this.app.vault.cachedRead(f))];
+					} catch {
+						continue;
+					}
 					if (++n % 25 === 0) {
 						await sleep();
-						if (gen !== this.generation) return;
+						if (!live()) return;
 					}
 				}
-				if (ids.length) this.quoteHits.set(f.path, new Set(ids));
+				if (ids.length) hits.set(f.path, new Set(ids));
 				fresh.files[f.path] = [f.stat.mtime, f.stat.size, ids];
 			}
+			if (!live()) return;
+			this.quoteHits = hits;
 			try {
 				await this.app.vault.adapter.write(this.cachePath(), JSON.stringify(fresh));
 			} catch {
 				// The cache only saves time. Without it the next start reads the notes again.
 			}
-		}
+		} else this.quoteHits = hits;
+		if (!live()) return;
 		this.applyUses();
 	}
 
@@ -340,6 +441,7 @@ export class ClipStore extends Events {
 
 		const now = Date.now();
 		let changed = false;
+		let shown = false;
 		for (const c of this.clips) {
 			const live = found.get(c.id);
 			const st = this.state(c.id);
@@ -358,14 +460,16 @@ export class ClipStore extends Events {
 				delete seen[p];
 				mine = true;
 			}
-			c.uses = uses.sort((a, b) => b.since - a.since);
+			uses.sort((a, b) => b.since - a.since);
+			if (uses.length !== c.uses.length || uses.some((u, k) => u.path !== c.uses[k].path || u.how !== c.uses[k].how || u.since !== c.uses[k].since)) shown = true;
+			c.uses = uses;
 			if (mine) {
 				changed = true;
 				this.setStateQuiet(c.id, { ...st, uses: seen });
 			}
 		}
 		if (changed) this.host.saveSoon();
-		this.trigger("change");
+		if (shown) this.trigger("change");
 	}
 
 	private setStateQuiet(id: string, next: ClipState) {
@@ -382,32 +486,29 @@ export class ClipStore extends Events {
 
 	/** Called when a note changes. Clip notes are read again; other notes only get their uses counted. */
 	noteChanged(path: string): void {
-		if (!this.ready) return;
+		if (this.stopped) return;
 		this.pending.add(path);
-		window.clearTimeout(this.timer);
-		this.timer = window.setTimeout(() => void this.flush(), 700);
+		// Before the first read, the read itself will see this note; the change waits for it.
+		if (this.ready && !this.building) this.flushSoon();
 	}
 
 	noteDeleted(path: string): void {
-		if (!this.ready) return;
-		const had = this.files.delete(path);
+		if (this.stopped) return;
+		this.pending.delete(path);
+		if (this.files.delete(path)) this.dirty = true;
 		this.quoteHits.delete(path);
-		if (had) this.merge();
-		this.usesSoon();
+		this.metaMissing.delete(path);
+		if (this.ready && !this.building) this.flushSoon();
 	}
 
 	noteRenamed(path: string, oldPath: string): void {
-		if (!this.ready) return;
-		const fc = this.files.get(oldPath);
-		if (fc) {
-			this.files.delete(oldPath);
-			if (this.isSource(path)) this.files.set(path, fc);
-		} else if (this.isSource(path)) this.pending.add(path);
-		const hits = this.quoteHits.get(oldPath);
-		if (hits) {
-			this.quoteHits.delete(oldPath);
-			this.quoteHits.set(path, hits);
-		}
+		if (this.stopped) return;
+		if (this.files.delete(oldPath)) this.dirty = true;
+		this.pending.delete(oldPath);
+		this.quoteHits.delete(oldPath);
+		this.metaMissing.delete(oldPath);
+		// Read it again at its new place: its title, kind and whether it counts may all have changed.
+		this.pending.add(path);
 		// Uses remember the note path: move them with the note.
 		for (const st of Object.values(this.host.data.clips)) {
 			if (st.uses?.[oldPath]) {
@@ -416,45 +517,84 @@ export class ClipStore extends Events {
 			}
 		}
 		this.host.saveSoon();
-		this.merge();
-		if (this.pending.size) void this.flush();
-		else this.usesSoon();
+		// A folder rename sends one event per note: they all wait for one flush.
+		if (this.ready && !this.building) this.flushSoon();
+	}
+
+	/** Obsidian has read the notes' details: notes read before that are read again. */
+	metaReady(): void {
+		if (!this.ready || !this.metaMissing.size) return;
+		for (const p of this.metaMissing) this.pending.add(p);
+		this.metaMissing.clear();
+		this.flushSoon();
+	}
+
+	private flushSoon(): void {
+		window.clearTimeout(this.timer);
+		this.timer = window.setTimeout(() => void this.flush(), 700);
 	}
 
 	private async flush(): Promise<void> {
+		if (this.stopped) return;
+		if (this.building) return; // the full read flushes when it ends
 		const paths = [...this.pending];
 		this.pending.clear();
-		let clipsChanged = false;
+		let clipsChanged = this.dirty;
+		this.dirty = false;
+		const gen = this.generation;
 		for (const path of paths) {
 			const f = this.app.vault.getFileByPath(path);
-			if (!f || f.extension !== "md") continue;
-			if (this.isSource(path)) {
-				const before = JSON.stringify(this.files.get(path)?.parsed ?? []);
-				await this.readFile(f);
-				if (JSON.stringify(this.files.get(path)?.parsed ?? []) !== before) clipsChanged = true;
+			if (!f || f.extension !== "md") {
+				if (this.files.delete(path)) clipsChanged = true;
+				this.quoteHits.delete(path);
+				continue;
 			}
+			let body = "";
+			try {
+				body = await this.app.vault.cachedRead(f);
+			} catch {
+				continue;
+			}
+			if (gen !== this.generation || this.stopped) return;
+			if (this.isSource(path)) {
+				const before = this.files.get(path)?.parsed ?? [];
+				await this.readFile(f);
+				const after = this.files.get(path)?.parsed ?? [];
+				if (before.length !== after.length || JSON.stringify(after) !== JSON.stringify(before)) {
+					clipsChanged = true;
+					this.carryEdited(path, before, after);
+				}
+			} else if (this.files.delete(path)) clipsChanged = true;
 			if (this.settings.countQuotes && !this.ignored(path) && !this.sourceOnly(path)) {
-				const ids = [...this.matcher.find(await this.app.vault.cachedRead(f))];
+				// A very big note is counted by the next full scan, not on every pause in typing.
+				if (body.length > 2_000_000) continue;
+				const ids = [...this.matcher.find(body)];
 				if (ids.length) this.quoteHits.set(path, new Set(ids));
 				else this.quoteHits.delete(path);
-			}
+			} else this.quoteHits.delete(path);
 		}
 		if (clipsChanged) {
 			const oldSig = this.sig;
 			this.merge();
 			this.trigger("change");
-			// New clips may already be quoted somewhere: look again everywhere.
+			// New clips may already be quoted somewhere: look again everywhere, once typing stops.
 			if (this.sig !== oldSig) {
-				void this.scanUses();
+				this.scanSoon();
 				return;
 			}
 		}
 		this.usesSoon();
 	}
 
+	private scanSoon(): void {
+		window.clearTimeout(this.scanTimer);
+		this.usesSoon();
+		this.scanTimer = window.setTimeout(() => void this.scanUses(), 3000);
+	}
+
 	/** Links changed (Obsidian's index caught up): count uses again shortly. */
 	usesSoon(): void {
-		if (!this.ready) return;
+		if (!this.ready || this.stopped) return;
 		window.clearTimeout(this.useTimer);
 		this.useTimer = window.setTimeout(() => this.applyUses(), 400);
 	}
@@ -491,6 +631,14 @@ export class ClipStore extends Events {
 	titleOf(path: string): string {
 		return this.files.get(path)?.meta.title ?? prettyName(path.split("/").pop()?.replace(/\.md$/, "") ?? path);
 	}
+}
+
+/** How many of the shorter text's words the other one has too, from 0 to 1. */
+function sameWords(a: string, b: string): number {
+	const wa = normalize(a).split(" ").filter(Boolean);
+	const wb = new Set(normalize(b).split(" ").filter(Boolean));
+	if (!wa.length || !wb.size) return 0;
+	return wa.filter((w) => wb.has(w)).length / Math.min(wa.length, wb.size);
 }
 
 function rank(h: UseHow): number {

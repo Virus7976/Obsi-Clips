@@ -267,3 +267,44 @@ test("a Web Clipper note from the Clips template: each highlight is its own clip
 	assert.deepEqual(got.map((c) => c.text), ["The first highlight has more than three words.", "Second one is also long enough here."]);
 	assert.equal(got[1].note, "My own note on the second one.");
 });
+
+test("frontmatter with no closing line hides nothing", () => {
+	const got = parseClips("---\nsome rule\n\nPara with ==three marked words here==\n");
+	assert.deepEqual(got.map((c) => c.text), ["three marked words here"]);
+});
+
+test("a ~~~ fence is not closed by a ``` line inside it", () => {
+	const body = "~~~\n```js\n==not a clip in code here==\n~~~\n\nReal ==clip after the fence block==\n";
+	assert.deepEqual(parseClips(body).map((c) => c.text), ["clip after the fence block"]);
+});
+
+test("== inside inline code or math is not a clip", () => {
+	assert.deepEqual(parseClips("Use `a == b and c == d` in code.\n").length, 0);
+	assert.deepEqual(parseClips("Math $x == y and z == w$ here.\n").length, 0);
+});
+
+test("marked words in another callout are clips", () => {
+	const got = parseClips("> [!info]\n> Some ==important marked words here== in it\n");
+	assert.deepEqual(got.map((c) => [c.text, c.line]), [["important marked words here", 1]]);
+});
+
+test("a plain quote with only some words marked gives only those words", () => {
+	const got = parseClips("> The author said a lot, but ==this bit matters most== to me here.\n");
+	assert.deepEqual(got.map((c) => c.text), ["this bit matters most"]);
+});
+
+test("a Readest note does not jump to an older highlight when the one above was dropped", () => {
+	const body = "> [!readest-highlight|yellow] [Page 1](x)\n> A long enough highlight here\n\n> [!readest-highlight|yellow] [Page 2](y)\n> Yes.\n> [!readest-note]\n> note about yes\n";
+	const got = parseClips(body);
+	assert.equal(got.length, 1);
+	assert.equal(got[0].note, "");
+});
+
+test("clips in Russian, Greek and Chinese are kept, each with its own key", async () => {
+	const { normalize, hashId } = await import("../src/text");
+	const got = parseClips("==Привет мир как дела сегодня==\n\n==Γειά σου κόσμε τώρα εδώ==\n\n==学而时习之不亦说乎有朋自远方来==\n");
+	assert.equal(got.length, 3);
+	const ids = new Set(got.map((c) => hashId(normalize(c.text))));
+	assert.equal(ids.size, 3);
+	assert.ok(normalize("Привет МИР").startsWith("привет мир"));
+});

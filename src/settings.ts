@@ -203,34 +203,114 @@ export const EMPTY_DATA: PluginData = {
 	memo: { words: {}, picks: {}, tags: {}, tagged: [] },
 };
 
-/** Fills in anything missing from saved data, so an older data.json still loads. */
+/** The words each choice may be. A saved value that is not one of them goes back to the default. */
+const CHOICES: Record<string, readonly string[]> = {
+	scope: ["vault", "folders"],
+	insertFormat: ["quote", "embed", "plain"],
+	panelLook: ["calm", "detailed", "text"],
+	panelMore: ["all", "step"],
+	panelUpdate: ["pause", "live", "switch"],
+	panelUsed: ["folded", "open", "hidden"],
+	libraryLook: ["full", "compact", "text"],
+	depth: ["all", "likely"],
+	tags: ["tap", "auto"],
+	near: ["close", "some", "loose"],
+	sort: ["relevance", "clipped", "used", "lastUsed", "source", "length", "color", "shuffle"],
+	group: ["none", "source", "kind", "tag", "month", "color", "use"],
+	use: ["any", "unused", "used", "often"],
+	saved: ["any", "starred", "archived"],
+	noted: ["any", "yes", "no"],
+	since: ["any", "7", "30", "90", "365"],
+};
+
+/** Numbers that must stay in a range. */
+const RANGES: Record<string, [number, number]> = { minWords: [1, 50], panelCount: [1, 500], panelFirst: [1, 50] };
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * A fresh copy of `def` with every saved value of the right type laid over it. Nothing is shared with the
+ * defaults, so changing a setting can never change a default by accident.
+ */
+function fit<T>(raw: unknown, def: T): T {
+	if (Array.isArray(def)) {
+		if (!Array.isArray(raw)) return [...def] as T;
+		return raw.filter((v) => typeof v === "string") as T;
+	}
+	if (!isObj(def)) return def;
+	const out = {} as Record<string, unknown>;
+	const r = isObj(raw) ? raw : {};
+	for (const [k, d] of Object.entries(def)) {
+		const v = r[k];
+		if (isObj(d) || Array.isArray(d)) out[k] = fit(v, d);
+		else if (typeof v !== typeof d) out[k] = d;
+		else if (CHOICES[k] && !CHOICES[k].includes(v as string)) out[k] = d;
+		else if (typeof v === "number") {
+			const [lo, hi] = RANGES[k] ?? [-Infinity, Infinity];
+			out[k] = Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d;
+		} else out[k] = v;
+	}
+	return out as T;
+}
+
+/** A clip's saved state, with anything of the wrong type dropped. */
+function stateFrom(raw: unknown): ClipState | null {
+	if (!isObj(raw)) return null;
+	const st: ClipState = {};
+	if (raw.star) st.star = 1;
+	if (raw.arch) st.arch = 1;
+	if (Array.isArray(raw.tags)) {
+		const tags = raw.tags.filter((t): t is string => typeof t === "string" && !!t.trim());
+		if (tags.length) st.tags = tags;
+	}
+	if (isObj(raw.uses)) {
+		const uses: Record<string, number> = {};
+		for (const [k, v] of Object.entries(raw.uses)) if (typeof v === "number" && Number.isFinite(v)) uses[k] = v;
+		if (Object.keys(uses).length) st.uses = uses;
+	}
+	if (typeof raw.put === "number" && Number.isFinite(raw.put)) st.put = raw.put;
+	return Object.keys(st).length ? st : null;
+}
+
+/** A map of string lists (AI memo), with anything else dropped. */
+function listsFrom(raw: unknown): Record<string, string[]> {
+	const out: Record<string, string[]> = {};
+	if (isObj(raw)) for (const [k, v] of Object.entries(raw)) if (Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === "string");
+	return out;
+}
+
+/** Fills in anything missing from saved data, so an older or damaged data.json still loads. */
 export function mergeData(raw: unknown): PluginData {
-	const d = (raw && typeof raw === "object" ? raw : {}) as Partial<PluginData>;
-	const s = (d.settings ?? {}) as Partial<Settings>;
+	const d = isObj(raw) ? raw : {};
+	const s = (isObj(d.settings) ? d.settings : {}) as Partial<Settings> & Record<string, unknown>;
+	const base = fit(s, DEFAULT_SETTINGS);
+	const clips: Record<string, ClipState> = {};
+	if (isObj(d.clips)) for (const [id, st] of Object.entries(d.clips)) {
+		const clean = stateFrom(st);
+		if (clean) clips[id] = clean;
+	}
+	const memo = isObj(d.memo) ? d.memo : {};
 	return {
 		settings: {
-			...DEFAULT_SETTINGS,
-			...s,
+			...base,
 			// 0.1.0 only had folders: someone who picked folders keeps them.
-			scope: s.scope === "vault" || s.scope === "folders" ? s.scope : s.folders?.length ? "folders" : "vault",
-			query: { ...EMPTY_QUERY, ...(s.query ?? {}) },
-			ai: aiFrom(s.ai),
-			index: { ...DEFAULT_SETTINGS.index, ...(s.index ?? {}) },
+			scope: s.scope === "vault" || s.scope === "folders" ? s.scope : base.folders.length ? "folders" : "vault",
+			ai: aiFrom(base.ai),
 			// 0.15.0 made the one fixed way a list of ways; old choices carry over.
-			ways: s.ways ? waysFrom(s.ways) : waysFromOld(s),
-			defaultWay: s.defaultWay ?? ({ quote: "callout", embed: "embed", plain: "plain" } as const)[s.insertFormat ?? "quote"] ?? "callout",
-			linkText: typeof s.linkText === "string" && s.linkText.trim() ? s.linkText : DEFAULT_LINK_TEXT,
+			ways: Array.isArray(s.ways) ? waysFrom(s.ways) : waysFromOld(base),
+			defaultWay: typeof s.defaultWay === "string" ? s.defaultWay : ({ quote: "callout", embed: "embed", plain: "plain" } as const)[base.insertFormat] ?? "callout",
+			linkText: base.linkText.trim() ? base.linkText : DEFAULT_LINK_TEXT,
 		},
-		clips: d.clips ?? {},
-		seenVersion: d.seenVersion ?? "",
-		welcomed: d.welcomed ?? false,
-		memo: { ...EMPTY_DATA.memo, ...(d.memo ?? {}) },
+		clips,
+		seenVersion: typeof d.seenVersion === "string" ? d.seenVersion : "",
+		welcomed: d.welcomed === true,
+		memo: { words: listsFrom(memo.words), picks: listsFrom(memo.picks), tags: listsFrom(memo.tags), tagged: Array.isArray(memo.tagged) ? memo.tagged.filter((x): x is string => typeof x === "string") : [] },
 	};
 }
 
 /** Saved AI settings, with 0.1.0's "ollama" service read as a model on this device. */
-function aiFrom(raw: unknown): AiSettings {
-	const a = { ...DEFAULT_SETTINGS.ai, ...((raw ?? {}) as Partial<AiSettings>) };
+function aiFrom(a: AiSettings): AiSettings {
+	a = { ...a };
 	if ((a.provider as string) === "ollama") {
 		a.provider = "local";
 		a.app = a.app || "Ollama";

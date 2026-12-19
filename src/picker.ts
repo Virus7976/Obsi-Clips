@@ -1,7 +1,7 @@
 // The part picker: pick the words of a clip to put in, and the way to put them in.
 // Built like Obsidian's command palette (.prompt, .suggestion-item, .prompt-instructions) with no text box,
 // so j and k move as they do in a list.
-import { Modal, Platform, setIcon } from "obsidian";
+import { Menu, Modal, Platform, setIcon } from "obsidian";
 import type ClipsPlugin from "./main";
 import type { Clip, Place } from "./model";
 import { kindIcon } from "./ui";
@@ -54,17 +54,31 @@ export class PartPicker extends Modal {
 			this.rows.push(row);
 			// The space goes inside the sentence, so a run of picked sentences reads as one highlight.
 			const mark = viewer.createSpan({ cls: "oc-pick-mark", text: i < this.parts.length - 1 ? s + " " : s });
-			mark.addEventListener("mouseenter", () => this.move(i));
-			mark.addEventListener("click", () => this.toggle(i));
+			// Pointing at the viewer marks the sentence but never scrolls it: the text would slide under the pointer.
+			mark.addEventListener("mouseenter", () => this.move(i, false, false));
+			mark.addEventListener("click", () => {
+				if (this.selectedText()) return;
+				this.toggle(i);
+			});
 			this.marks.push(mark);
 		});
 
 		const keys = el.createDiv({ cls: "prompt-instructions" });
-		const hint = (cmd: string, purpose: string, run?: () => void) => {
+		const hint = (cmd: string, purpose: string, run?: (e: MouseEvent) => void) => {
 			const i = keys.createDiv({ cls: "prompt-instruction" + (run ? " oc-pick-way" : "") });
-			i.createSpan({ cls: "prompt-instruction-command", text: cmd });
+			if (cmd) i.createSpan({ cls: "prompt-instruction-command", text: cmd });
 			i.createSpan({ text: purpose });
-			if (run) i.addEventListener("click", run);
+			if (run) {
+				i.setAttrs({ role: "button", tabindex: "0", "aria-label": purpose });
+				i.addEventListener("click", run);
+				i.addEventListener("keydown", (e) => {
+					if (e.key === "Enter" || e.key === " ") {
+						e.preventDefault();
+						e.stopPropagation();
+						i.click();
+					}
+				});
+			}
 		};
 		if (!Platform.isMobile) {
 			hint("↑↓ j k", "move");
@@ -77,6 +91,14 @@ export class PartPicker extends Modal {
 		s.ways.slice(0, 9).forEach((w, i) => {
 			if (w !== def) hint(String(i + 1), w.name.toLowerCase(), () => this.put(w.id));
 		});
+		// More than nine ways: the rest are in a menu.
+		const more = s.ways.slice(9).filter((w) => w !== def);
+		if (more.length)
+			hint("", "more ways…", (e) => {
+				const m = new Menu();
+				for (const w of more) m.addItem((it) => it.setTitle(w.name).onClick(() => this.put(w.id)));
+				m.showAtMouseEvent(e);
+			});
 		hint(Platform.isMacOS ? "cmd ↵" : "ctrl ↵", "copy", () => this.copy());
 
 		this.scope.register([], "Enter", (e) => this.key(e, () => this.put()));
@@ -107,13 +129,13 @@ export class PartPicker extends Modal {
 		return false;
 	}
 
-	private move(i: number, scroll = true) {
+	private move(i: number, scroll = true, follow = true) {
 		if (!this.rows.length) return;
 		this.at = Math.max(0, Math.min(this.rows.length - 1, i));
 		this.rows.forEach((r, n) => r.toggleClass("is-selected", n === this.at));
 		this.marks.forEach((m, n) => m.toggleClass("is-selected", n === this.at));
 		if (scroll) this.rows[this.at].scrollIntoView({ block: "nearest" });
-		this.keepInView(this.marks[this.at]);
+		if (follow) this.keepInView(this.marks[this.at]);
 	}
 
 	/** Scrolls the viewer so the sentence you are on stays near its middle. */
@@ -128,6 +150,7 @@ export class PartPicker extends Modal {
 
 	/** Shift+move: ticks every sentence from where the run started to the new one. */
 	private extend(by: number) {
+		this.clearSelection();
 		if (this.anchor < 0) {
 			this.anchor = this.at;
 			this.ticked.add(this.at);
@@ -139,6 +162,7 @@ export class PartPicker extends Modal {
 	}
 
 	private toggle(i: number) {
+		this.clearSelection();
 		this.anchor = -1;
 		if (this.ticked.has(i)) this.ticked.delete(i);
 		else this.ticked.add(i);
@@ -147,6 +171,7 @@ export class PartPicker extends Modal {
 	}
 
 	private all() {
+		this.clearSelection();
 		this.anchor = -1;
 		if (this.ticked.size === this.rows.length) this.ticked.clear();
 		else this.rows.forEach((_, i) => this.ticked.add(i));
@@ -169,13 +194,20 @@ export class PartPicker extends Modal {
 		el.setText(n ? `${n} of ${this.rows.length} picked` : "All of it");
 	}
 
-	/** Words selected with the mouse inside the list, if any. */
+	/** Words selected with the mouse inside the list or inside the viewer (not across both), if any. */
 	private selectedText(): string {
-		const sel = activeWindow.getSelection();
-		if (!sel || sel.isCollapsed) return "";
-		const list = this.modalEl.querySelector(".oc-pick-rows");
-		if (!list || !sel.anchorNode || !list.contains(sel.anchorNode)) return "";
-		return sel.toString().replace(/\s+/g, " ").trim();
+		const sel = this.modalEl.win.getSelection();
+		if (!sel || sel.isCollapsed || !sel.anchorNode || !sel.focusNode) return "";
+		for (const box of [this.modalEl.querySelector(".oc-pick-rows"), this.modalEl.querySelector(".oc-pick-viewer")]) {
+			if (box && box.contains(sel.anchorNode) && box.contains(sel.focusNode)) return sel.toString().replace(/\s+/g, " ").trim();
+		}
+		return "";
+	}
+
+	/** Ticking with the keys means the ticks count, not an old mouse selection. */
+	private clearSelection() {
+		const sel = this.modalEl.win.getSelection();
+		if (sel && !sel.isCollapsed && sel.anchorNode && this.modalEl.contains(sel.anchorNode)) sel.removeAllRanges();
 	}
 
 	/** The words to put in: words selected with the mouse, else the picked sentences, else "" (all of it). */
@@ -185,7 +217,8 @@ export class PartPicker extends Modal {
 		if (!this.ticked.size || this.ticked.size === this.rows.length) return "";
 		const picked = [...this.ticked].sort((a, b) => a - b);
 		// Sentences that are not next to each other are joined with "…", as a quote leaves words out.
-		return picked.map((i, n) => (n && i !== picked[n - 1] + 1 ? "… " : "") + this.parts[i]).join(" ");
+		const gap = /\s/.test(this.clip.text) ? " " : "";
+		return picked.map((i, n) => (n && i !== picked[n - 1] + 1 ? "…" + gap : "") + this.parts[i]).join(gap);
 	}
 
 	private put(way?: string) {
@@ -197,6 +230,6 @@ export class PartPicker extends Modal {
 	private copy() {
 		const part = this.part();
 		this.close();
-		void this.plugin.copyClip(this.clip, "", part);
+		void this.plugin.copyClip(this.clip, "", part, this.place);
 	}
 }

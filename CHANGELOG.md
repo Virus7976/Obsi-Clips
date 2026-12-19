@@ -1,5 +1,51 @@
 # What's new
 
+## 1.0.0 (19 Dec 2026)
+
+**Clips 1.0: checked from end to end, and made solid.**
+
+Putting clips in
+- Undo takes back a whole clip in one step, footnote and all.
+- A clip put at the end of a note goes above the footnotes there, not under them.
+- Notes with Windows line ends keep them.
+- An embed or link finds its clip even after the note changed, and never puts a block id in the wrong place. After a list, table, code block or heading, the id goes on its own line, so it always works.
+- When a note was written over by its app, the clip goes in as a quote, and Clips tells you why.
+- Link text with brackets or a "|" no longer breaks the link.
+
+Reading your clips
+- Clips in any language: accents, Cyrillic, Greek, Arabic, Chinese, Japanese. Search finds them in their own letters. Your stars and tags carry over from before.
+- Change a few words of a clip and its star, tags and archive stay with it.
+- Code blocks, math and front matter with no end no longer make false clips.
+- Marks inside any callout count. A quote with only some words marked gives only those words.
+- Big vaults: the count waits for you to stop typing, reads in the background, and never stops Obsidian.
+
+The part picker
+- Point at the viewer and it marks that sentence without moving under you.
+- Words selected with the mouse count in the list or in the viewer.
+- More than 9 ways: the rest are in a **More ways** menu.
+
+The library and side bar
+- The list keeps your place when clips change.
+- Search waits for a short pause in typing, so a big library stays quick.
+- In select mode, a tap anywhere on a clip selects it.
+- The c, o, s and u letters on a clip work only with Vim keys on, as the key list says.
+- Group titles in the side bar fold with Enter, Space and the arrow keys.
+- Tag ideas from AI no longer wipe what you are typing.
+- Menus open in the right place in a pop-out window.
+
+Settings and sync
+- Settings changed on another device are taken at once.
+- A broken settings file is kept as `data.json.bak`, and Clips starts fresh instead of failing.
+- Wrong values in settings fall back to safe ones.
+- Renaming a clip folder updates Settings.
+
+AI
+- At most 4 asks at once, and an ask that gets "too many" or a server error is tried again.
+- An ask that takes over a minute stops.
+- A model the service no longer offers says so once, with where to change it.
+- OpenAI's thinking models (gpt-5, o-series) work.
+- Tag ideas that failed are asked again later, not skipped for good.
+
 ## 0.15.1 (17 Dec 2026)
 
 **The part picker shows the whole clip beside the list.**

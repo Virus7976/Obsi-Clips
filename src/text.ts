@@ -1,15 +1,38 @@
 // Small text tools with no Obsidian parts, so they can be tested on their own.
 
-/** Lowercase words only: no marks, accents or punctuation. Two clips with the same words get the same key. */
+/**
+ * Lowercase words only: no marks, accents or punctuation. Two clips with the same words get the same key.
+ * Letters of every script count. Chinese and Japanese have no spaces, so each of their characters is a word.
+ */
 export function normalize(text: string): string {
 	return text
 		.normalize("NFKD")
-		.replace(/[̀-ͯ]/g, "")
+		.replace(/\p{M}/gu, "")
+		.toLowerCase()
+		.replace(/[’‘`']/g, "")
+		.replace(/[^\p{L}\p{N}]+/gu, " ")
+		.replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu, " $1 ")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+/** The key used before 0.16.0 (Latin letters only). Kept to carry stars and tags over to the new key. */
+export function legacyNormalize(text: string): string {
+	return text
+		.normalize("NFKD")
+		.replace(/[\u0300-\u036f]/g, "")
 		.toLowerCase()
 		.replace(/[’‘`]/g, "'")
 		.replace(/'/g, "")
 		.replace(/[^a-z0-9]+/g, " ")
 		.trim();
+}
+
+/** How many words a text has. A Chinese or Japanese character counts as half a word. */
+export function wordCount(text: string): number {
+	const cjk = (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) ?? []).length;
+	const rest = text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, " ").split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+	return rest + Math.floor(cjk / 2);
 }
 
 /** A short stable id for a text: two FNV-1a hashes in base 36. */
@@ -23,10 +46,6 @@ export function hashId(text: string): string {
 		b ^= b >>> 15;
 	}
 	return a.toString(36).padStart(7, "0") + b.toString(36).padStart(7, "0");
-}
-
-export function wordCount(text: string): number {
-	return text.split(/\s+/).filter(Boolean).length;
 }
 
 const STOP = new Set(

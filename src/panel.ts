@@ -23,7 +23,12 @@ interface GroupOptions {
 export class PanelView extends ItemView {
 	private file: TFile | null = null;
 	private relater: Relater | null = null;
-	private relaterFor = -1;
+	private relaterFor: unknown = null;
+	/** Each draw gets a number; one that waited on the note's text gives up when a newer one started. */
+	private drawGen = 0;
+	/** The note AI was last asked to sort for: asked once per note, even when it fails. */
+	private picksTried = "";
+	private typeTimer = 0;
 	private bodyEl!: HTMLElement;
 	private headEl!: HTMLElement;
 	private searchEl!: HTMLInputElement;
@@ -58,6 +63,13 @@ export class PanelView extends ItemView {
 		return "quote";
 	}
 
+	async onClose() {
+		window.clearTimeout(this.timer);
+		window.clearTimeout(this.typeTimer);
+		// A draw still waiting on the note's text gives up.
+		this.drawGen++;
+	}
+
 	async onOpen() {
 		const root = this.contentEl;
 		root.empty();
@@ -74,8 +86,12 @@ export class PanelView extends ItemView {
 		// Obsidian's own search box, under the buttons, as in the Search pane.
 		const search = root.createDiv({ cls: "oc-panel-search" }).createDiv({ cls: "search-input-container" });
 		this.searchEl = search.createEl("input", { attr: { type: "search", placeholder: "Search all clips", "aria-label": "Search all clips", enterkeyhint: "search", spellcheck: "false" } });
-		this.searchEl.addEventListener("input", () => void this.draw());
-		search.createDiv({ cls: "search-input-clear-button", attr: { "aria-label": "Clear search" } }).addEventListener("click", () => {
+		// Waits for a short pause in typing, so a big library does not redraw on every letter.
+		this.searchEl.addEventListener("input", () => {
+			window.clearTimeout(this.typeTimer);
+			this.typeTimer = window.setTimeout(() => void this.draw(), this.plugin.store.clips.length > 1500 ? 140 : 40);
+		});
+		search.createDiv({ cls: "search-input-clear-button", attr: { "aria-label": "Clear search", role: "button" } }).addEventListener("click", () => {
 			this.searchEl.value = "";
 			void this.draw();
 			this.searchEl.focus();
@@ -110,6 +126,7 @@ export class PanelView extends ItemView {
 		if (f === this.file && f) return;
 		this.file = f;
 		this.picks = null;
+		this.picksTried = "";
 		this.showUsed = this.plugin.settings.panelUsed === "open";
 		if (this.showUsed) this.folded.delete(USED);
 		else this.folded.add(USED);
@@ -134,9 +151,10 @@ export class PanelView extends ItemView {
 
 	private relaterNow(): Relater {
 		const store = this.plugin.store;
-		if (!this.relater || this.relaterFor !== store.clips.length) {
+		// The clip list is a new array whenever clips change, so edited words are seen too.
+		if (!this.relater || this.relaterFor !== store.clips) {
 			this.relater = new Relater(store.clips.map((c) => ({ id: c.id, words: c.words, tags: c.tags })));
-			this.relaterFor = store.clips.length;
+			this.relaterFor = store.clips;
 		}
 		return this.relater;
 	}
@@ -154,6 +172,7 @@ export class PanelView extends ItemView {
 	}
 
 	private async drawNow() {
+		const gen = ++this.drawGen;
 		const store = this.plugin.store;
 		const body = this.bodyEl;
 		const head = this.headEl;
@@ -257,6 +276,7 @@ export class PanelView extends ItemView {
 
 		// Any other note: the clips that fit it.
 		const text = await this.noteText();
+		if (gen !== this.drawGen) return;
 		if (this.file !== f) return;
 		const cache = this.app.metadataCache.getFileCache(f);
 		const tags = [...(cache?.tags ?? []).map((t) => t.tag.slice(1)), ...toList(cache?.frontmatter?.tags), ...toList(cache?.frontmatter?.topics)];
@@ -299,8 +319,9 @@ export class PanelView extends ItemView {
 		}
 
 		// Quietly reorder by meaning when AI is set up: once per note, after the text settles.
-		if (!byMeaning && this.plugin.ai.usable() && this.plugin.settings.ai.meaning && this.plugin.settings.ai.order && !this.picks && ranked.length >= 3 && text.split(/\s+/).length >= 25) {
+		if (!byMeaning && this.plugin.ai.usable() && this.plugin.settings.ai.meaning && this.plugin.settings.ai.order && !this.picks && this.picksTried !== f.path && ranked.length >= 3 && text.split(/\s+/).length >= 25) {
 			const forPath = f.path;
+			this.picksTried = forPath;
 			const cands = ranked.slice(0, 16).map((r) => ({ id: r.id, text: store.byId.get(r.id)?.text ?? "" }));
 			void this.plugin.ai.pickRelated(f.basename + ". " + text, cands).then((ids) => {
 				if (!ids || this.file?.path !== forPath) return;
@@ -329,7 +350,7 @@ export class PanelView extends ItemView {
 		for (const [source, items] of groups) {
 			const shut = this.folded.has(source);
 			const group = body.createDiv({ cls: "search-result tree-item oc-result" + (shut ? " is-collapsed" : "") });
-			const title = group.createDiv({ cls: "search-result-file-title tree-item-self is-clickable" });
+			const title = group.createDiv({ cls: "search-result-file-title tree-item-self is-clickable", attr: { role: "button", tabindex: "0", "aria-expanded": String(!shut) } });
 			const arrow = title.createDiv({ cls: "tree-item-icon collapse-icon" + (shut ? " is-collapsed" : "") });
 			setIcon(arrow, "right-triangle");
 			title.createDiv({ cls: "tree-item-inner", text: source });
@@ -341,6 +362,15 @@ export class PanelView extends ItemView {
 				else this.folded.delete(source);
 				group.toggleClass("is-collapsed", fold);
 				arrow.toggleClass("is-collapsed", fold);
+				title.setAttr("aria-expanded", String(!fold));
+			});
+			// Enter or Space folds, as in Obsidian's own tree; left folds and right opens.
+			title.addEventListener("keydown", (e) => {
+				const fold = this.folded.has(source);
+				if (e.key === "Enter" || e.key === " " || (e.key === "ArrowLeft" && !fold) || (e.key === "ArrowRight" && fold)) {
+					e.preventDefault();
+					title.click();
+				}
 			});
 			const matches = group.createDiv({ cls: "search-result-file-matches" });
 			for (const x of items) {
@@ -361,7 +391,7 @@ export class PanelView extends ItemView {
 			if (e.key !== "Enter" && e.key !== " ") return;
 			e.preventDefault();
 			const r = b.getBoundingClientRect();
-			click(new MouseEvent("click", { clientX: r.left, clientY: r.bottom }));
+			click(new MouseEvent("click", { clientX: r.left, clientY: r.bottom, view: b.win }));
 		});
 		return b;
 	}

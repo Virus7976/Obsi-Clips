@@ -57,12 +57,14 @@ export function fillTemplate(template: string, fields: Record<string, string>): 
 	let t = template.replace(/\r\n/g, "\n");
 	// Sections, inside first, so a section may hold another.
 	for (let i = 0; i < 20; i++) {
-		const next = t.replace(/\{\{([#^])\s*([\w-]+)\s*\}\}((?:(?!\{\{[#^])[\s\S])*?)\{\{\/\s*\2\s*\}\}/g, (_m, kind: string, k: string, body: string) =>
+		const next = t.replace(/\{\{([#^])\s*([\w-]+)\s*\}\}((?:(?!\{\{[#^])[\s\S])*?)\{\{\/\s*\2\s*\}\}/gi, (_m, kind: string, k: string, body: string) =>
 			(kind === "#") === !!val(k) ? body : "",
 		);
 		if (next === t) break;
 		t = next;
 	}
+	// A section left open or closed by mistake is dropped, never shown as {{#…}}.
+	t = t.replace(/\{\{\s*[#^/]\s*[\w-]+\s*\}\}/g, "");
 	return t
 		.split("\n")
 		.map((line) => {
@@ -89,41 +91,75 @@ export function timeOf(where: string): string {
 	return /\b(\d{1,2}:\d{2}(?::\d{2})?)\b/.exec(where)?.[1] ?? "";
 }
 
-/** The next free footnote number in a note. */
+/** The line ending a note uses: Windows notes keep \r\n. */
+export function eolOf(body: string): string {
+	return /\r\n/.test(body) ? "\r\n" : "\n";
+}
+
+/** The next free footnote number in a note. Footnotes inside code do not count. */
 export function nextFootnote(body: string): number {
 	let max = 0;
-	for (const m of body.matchAll(/\[\^(\d+)\]/g)) max = Math.max(max, Number(m[1]));
+	const text = body.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm, "").replace(/`[^`\n]*`/g, "");
+	for (const m of text.matchAll(/\[\^(\d+)\]/g)) max = Math.max(max, Number(m[1]));
 	return max + 1;
 }
 
 /** The note with a footnote line added at its end, after the footnotes already there. */
 export function addFootnote(body: string, line: string): string {
+	const eol = eolOf(body);
 	const trimmed = body.replace(/\s+$/, "");
-	const last = trimmed.split("\n").pop() ?? "";
-	const sep = /^\[\^[^\]]+\]:/.test(last) ? "\n" : "\n\n";
-	return (trimmed ? trimmed + sep : "") + line + "\n";
+	const last = trimmed.split(/\r?\n/).pop() ?? "";
+	// A footnote that runs on over several lines ends with indented lines: those count as footnotes too.
+	const lastIsFootnote = /^\[\^[^\]]+\]:/.test(last) || (/^ {4}\S/.test(last) && /\n\[\^[^\]]+\]:[^\n]*(\r?\n {4}[^\n]*)*$/.test(trimmed));
+	const sep = lastIsFootnote ? eol : eol + eol;
+	return (trimmed ? trimmed + sep : "") + line.replace(/\r?\n/g, eol) + eol;
+}
+
+/** A note with text added at its end, above any footnotes there; the footnote line, if any, goes with them. */
+export function appendText(body: string, add: string, footnote?: string): string {
+	const eol = eolOf(body);
+	const lines = body.replace(/\s*$/, "").split(/\r?\n/);
+	// Footnotes at the end of the note stay at the end: the clip goes in above them.
+	let cut = lines.length;
+	while (cut > 0 && (/^\[\^[^\]]+\]:/.test(lines[cut - 1]) || /^ {4}\S/.test(lines[cut - 1]) || (lines[cut - 1].trim() === "" && cut < lines.length))) cut--;
+	while (cut < lines.length && !/^\[\^[^\]]+\]:/.test(lines[cut])) cut++;
+	const head = lines.slice(0, cut).join(eol).replace(/\s*$/, "");
+	const notes = lines.slice(cut).join(eol);
+	const text = add.replace(/\r?\n/g, eol);
+	const out = (head ? head + eol + eol : "") + text + eol + (notes ? eol + notes + eol : "");
+	return footnote ? addFootnote(out, footnote) : out;
 }
 
 /** A clip cut into sentences for the part picker. Short pieces join the one before. */
 export function sentences(text: string): string[] {
 	const t = text.replace(/\s+/g, " ").trim();
 	if (!t) return [];
-	const parts = t.match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)\s*/g) ?? [t];
+	// Full stops of many scripts: Latin, Chinese and Japanese, Arabic, Hindi.
+	const parts = t.match(/[^.!?…。！？．｡؟।]+(?:[.!?…。！？．｡؟।]+["'”’)\]」』]*|$)\s*/g) ?? [t];
+	const spaced = /\s/.test(t);
+	// A piece is short by words, or by characters in a script with no spaces.
+	const short = (s: string) => (spaced ? s.split(" ").length < 3 : s.length < 6);
 	const out: string[] = [];
 	for (const raw of parts) {
 		const s = raw.trim();
 		if (!s) continue;
-		if (out.length && s.split(" ").length < 3) out[out.length - 1] += " " + s;
+		if (out.length && short(s)) out[out.length - 1] += (spaced ? " " : "") + s;
 		else out.push(s);
 	}
-	// A clip with no full stops at all (a transcript) is cut every 25 words instead.
-	if (out.length === 1 && t.split(" ").length > 40) {
-		const w = t.split(" ");
+	// A very long piece (a transcript with few full stops) is cut into pieces of about 25 words.
+	return out.flatMap((s) => {
+		if (spaced) {
+			const w = s.split(" ");
+			if (w.length <= 40) return [s];
+			const chunks: string[] = [];
+			for (let i = 0; i < w.length; i += 25) chunks.push(w.slice(i, i + 25).join(" "));
+			return chunks;
+		}
+		if (s.length <= 120) return [s];
 		const chunks: string[] = [];
-		for (let i = 0; i < w.length; i += 25) chunks.push(w.slice(i, i + 25).join(" "));
+		for (let i = 0; i < s.length; i += 80) chunks.push(s.slice(i, i + 80));
 		return chunks;
-	}
-	return out;
+	});
 }
 
 /** Ways from saved settings, read safely: a broken entry is dropped, an empty list gets the presets. */
@@ -132,7 +168,10 @@ export function waysFrom(raw: unknown): Way[] {
 	const out: Way[] = [];
 	for (const r of raw as Partial<Way>[]) {
 		if (!r || typeof r.template !== "string" || typeof r.name !== "string") continue;
-		out.push({ id: typeof r.id === "string" && r.id ? r.id : "way-" + out.length, name: r.name, template: r.template, footnote: typeof r.footnote === "string" && r.footnote ? r.footnote : undefined, inline: !!r.inline });
+		let id = typeof r.id === "string" && r.id ? r.id : "way-" + out.length;
+		// Two ways with one id would share a number key and a "Use for Enter".
+		while (out.some((w) => w.id === id)) id += "-2";
+		out.push({ id, name: r.name, template: r.template, footnote: typeof r.footnote === "string" && r.footnote ? r.footnote : undefined, inline: !!r.inline });
 	}
 	return out.length ? out : PRESET_WAYS.map((w) => ({ ...w }));
 }

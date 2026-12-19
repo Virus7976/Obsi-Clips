@@ -25,7 +25,7 @@ All buttons on a phone are big enough to tap. Card buttons are always visible, n
 
 ## Commands
 
-Five commands, so they are easy to put on keys. Set keys in **Settings → Hotkeys**: search for "Clips".
+Four commands, so they are easy to put on keys. Set keys in **Settings → Hotkeys**: search for "Clips".
 
 | Command | What it does |
 |---|---|
@@ -274,6 +274,11 @@ While Obsidian may use the phone's model, the Obsi app shows a small notificatio
 - **The plugin never changes your clip notes**, except to add that block id when you choose an embed or a link to the highlight.
 - **No work in the background.** The first count reads your notes once, then keeps the result. After that, only a note you change is read again. **Count uses again** (in the library's **⋯** menu) reads every note again if a count ever looks wrong.
 - Star, archive and tags you add in the plugin are kept in the plugin's own data. Tags in your notes stay in your notes.
+- **Any language.** Clips reads clips in any script: accents, Cyrillic, Greek, Arabic, Chinese, Japanese and more. Search finds them in their own letters.
+- **Sync.** Star, archive and tags sync with the plugin's `data.json`. If another device changes them, Clips takes the new copy at once. If `data.json` is ever broken, Clips keeps a copy as `data.json.bak` and starts fresh.
+- **Git.** If your vault is a git repository, you can leave these out of it: `.obsidian/plugins/clips/cache.json` (the count, made again from your notes) and the folder `.obsidian/plugins/clips/meaning/` (the meaning model, about 4 MB, got again on each device).
+- **Edits keep your marks.** Change a few words of a clip and its star, tags and archive stay with it.
+- **Search deeper** reads at most 2,000 clips, the ones most likely to fit first.
 
 ## Settings
 

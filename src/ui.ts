@@ -197,6 +197,13 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 
 	card.addEventListener("click", (e) => {
 		if ((e.target as HTMLElement).closest("button, a, input")) return;
+		// In select mode a tap anywhere on the clip selects it, as the bar says.
+		const box = o.onSelect ? card.querySelector<HTMLInputElement>(".oc-select") : null;
+		if (box) {
+			box.checked = !box.checked;
+			o.onSelect?.(box.checked);
+			return;
+		}
 		if (o.onOpen) o.onOpen();
 		else {
 			card.toggleClass("is-open", !card.hasClass("is-open"));
@@ -220,13 +227,15 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 		if (e.key === "Enter") {
 			e.preventDefault();
 			plugin.pickPart(c);
-		} else if (e.key === "c") void plugin.copyClip(c);
-		else if (e.key === "o") void plugin.openPlace(c);
-		else if (e.key === "s") plugin.toggleStar(c);
-		else if (e.key === "u" && c.uses.length) new UsesModal(plugin, c).open();
-		else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+		} else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
 			const r = card.getBoundingClientRect();
 			clipMenu(plugin, c, { x: r.left + 24, y: r.top + 24 });
+		} else if (plugin.settings.vimKeys && !e.shiftKey) {
+			// Letters act on a clip only with Vim keys on, as the key list says.
+			if (e.key === "c") void plugin.copyClip(c);
+			else if (e.key === "o") void plugin.openPlace(c);
+			else if (e.key === "s") plugin.toggleStar(c);
+			else if (e.key === "u" && c.uses.length) new UsesModal(plugin, c).open();
 		}
 	});
 	// Drag a clip into a note: it lands as a quote.
@@ -413,6 +422,7 @@ export class TagsModal extends Modal {
 		};
 		input.addEventListener("input", showSugg);
 		input.addEventListener("keydown", (e) => {
+			if (e.isComposing) return;
 			if (e.key === "Enter") {
 				e.preventDefault();
 				add(input.value);
@@ -446,7 +456,22 @@ export class TagsModal extends Modal {
 		const count = new Map<string, number>();
 		for (const list of Object.values(ideas)) for (const t of list) count.set(t, (count.get(t) ?? 0) + 1);
 		this.ideaList = [...count.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 10);
-		if (this.ideaList.length && this.modalEl.isConnected) this.draw();
+		if (!this.ideaList.length || !this.modalEl.isConnected) return;
+		// Keep what is being typed: the box is drawn again with the ideas.
+		const was = this.contentEl.querySelector<HTMLInputElement>(".oc-tag-input");
+		const typed = was?.value ?? "";
+		const focused = !!was && was === this.contentEl.doc.activeElement;
+		const caret = was?.selectionStart ?? typed.length;
+		this.draw();
+		const now = this.contentEl.querySelector<HTMLInputElement>(".oc-tag-input");
+		if (now && typed) {
+			now.value = typed;
+			now.dispatchEvent(new Event("input"));
+		}
+		if (now && focused) {
+			now.focus();
+			now.setSelectionRange(caret, caret);
+		}
 	}
 
 	private save() {

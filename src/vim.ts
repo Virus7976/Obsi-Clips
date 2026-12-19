@@ -32,6 +32,8 @@ export interface KeyPlace {
 	all?: () => void;
 	/** Searches deeper with AI. False when it cannot now. */
 	deeper?: () => boolean;
+	/** Runs a search that waits for a pause in typing, now. */
+	flush?: () => void;
 }
 
 /** Key presses that wait for a second key: "gg" and "za". */
@@ -139,15 +141,18 @@ export function listKeys(at: KeyPlace): (e: KeyboardEvent) => void {
 			// Obsidian puts the cursor in the note when a menu closes, so this must undo that.
 			let picked = false;
 			const pick = (ev: Event) => {
-				if (ev instanceof KeyboardEvent && ev.key !== "Enter" && ev.key !== " ") return;
-				if ((ev.target as HTMLElement | null)?.closest?.(".menu") || (ev instanceof KeyboardEvent && activeDocument.querySelector(".menu .menu-item.selected"))) picked = true;
+				const key = (ev as Event & { instanceOf?: (t: typeof KeyboardEvent) => boolean }).instanceOf?.(KeyboardEvent) ?? ev instanceof KeyboardEvent;
+				if (key && (ev as KeyboardEvent).key !== "Enter" && (ev as KeyboardEvent).key !== " ") return;
+				if ((ev.target as HTMLElement | null)?.closest?.(".menu") || (key && doc.querySelector(".menu .menu-item.selected"))) picked = true;
 			};
-			activeDocument.addEventListener("click", pick, true);
-			activeDocument.addEventListener("keydown", pick, true);
+			// The same document for adding and removing, even if another window becomes active meanwhile.
+			const doc = card.doc;
+			doc.addEventListener("click", pick, true);
+			doc.addEventListener("keydown", pick, true);
 			const id = card.dataset.id;
 			clipMenu(at.plugin, clip, { x: r.left + 24, y: r.top + 24 }, () => {
-				activeDocument.removeEventListener("click", pick, true);
-				activeDocument.removeEventListener("keydown", pick, true);
+				doc.removeEventListener("click", pick, true);
+				doc.removeEventListener("keydown", pick, true);
 				if (picked) return;
 				window.setTimeout(() => {
 					const again = card.isConnected ? card : cardsIn(at.list).find((c) => c.dataset.id === id);
@@ -200,6 +205,7 @@ export function viewScope(view: ItemView, at: KeyPlace) {
 export function searchKeys(at: KeyPlace, clear: () => void): (e: KeyboardEvent) => void {
 	return (e: KeyboardEvent) => {
 		if (e.isComposing) return;
+		if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "Escape") at.flush?.();
 		const first = () => cardsIn(at.list)[0];
 		// "Enter searches deeper with AI" in Settings: Enter asks AI, and the list moves to what it finds.
 		if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && at.plugin.settings.ai.enter && at.deeper?.()) {

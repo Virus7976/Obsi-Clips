@@ -1,11 +1,20 @@
 // Optional AI help. It never writes text for you: it only helps find your own clips and suggests tags.
 // Off until set up. Every call sends little text, asks for a short answer, and the answer is kept.
-import { requestUrl, type App } from "obsidian";
+import { Notice, requestUrl, type App, type RequestUrlResponse } from "obsidian";
 import { clip as cut, clipAround, hashId } from "./text";
 import { addressProblem } from "./safety";
 import { PHONE_SECRET, PROVIDERS, type AiSettings, type PluginData } from "./settings";
 
 const MAX_MEMO = 400;
+/** Calls at once, at most: free plans allow only a few a minute, and more at once would be turned away. */
+const AT_ONCE = 4;
+/** How long a call may take before it counts as failed (a model on your own computer may be slow). */
+const WAIT_MS = 60_000;
+const WAIT_OWN_MS = 120_000;
+/** OpenAI's models that think first: they take max_completion_tokens and no temperature. */
+const OPENAI_THINKS = /^(gpt-5|o\d)/i;
+
+const pause = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 /** Search deeper: at most this many clips, read in two steps (skim, then rank), each with its size of ask and cut. */
 const FIND_MAX = 2000;
 
@@ -67,7 +76,7 @@ function numbered(list: FindClip[], textCut: number, noteCut: number, words: str
 /** The ids for the numbers AI gave, in its order. Numbers out of range are dropped. */
 function toIds(v: unknown, list: FindClip[]): string[] {
 	if (!Array.isArray(v)) return [];
-	const ns = v.map((n) => (typeof n === "number" ? n : parseInt(String(n), 10))).filter((n) => n >= 1 && n <= list.length);
+	const ns = v.map((n) => (typeof n === "number" ? n : parseInt(String(n), 10))).filter((n) => Number.isInteger(n) && n >= 1 && n <= list.length);
 	return [...new Set(ns.map((n) => list[n - 1].id))];
 }
 
@@ -78,6 +87,10 @@ export class Ai {
 	/** Set when the last call failed, for Settings to explain. Never shown in place of results. */
 	lastError = "";
 	private busy = new Map<string, Promise<unknown>>();
+	private running = 0;
+	private queue: (() => void)[] = [];
+	/** A missing model is told once, not on every call. */
+	private toldMissing = "";
 
 	constructor(
 		private app: App,
@@ -130,7 +143,8 @@ export class Ai {
 	 * Setup only saves a choice that has passed this.
 	 */
 	async check(cfg: AiTarget, key: string): Promise<string | null> {
-		const answer = await this.call(cfg, key, "Answer with the single word: ready", "Are you there?", 8);
+		// Room for a model that thinks a little before its one word.
+		const answer = await this.call(cfg, key, "Answer with the single word: ready", "Are you there?", 64);
 		return answer ? null : this.lastError || "No answer came back.";
 	}
 
@@ -148,7 +162,45 @@ export class Ai {
 		return h;
 	}
 
+	/** Waits for a free place, so no more than AT_ONCE calls run together. */
+	private async slot(): Promise<void> {
+		if (this.running < AT_ONCE) {
+			this.running++;
+			return;
+		}
+		await new Promise<void>((r) => this.queue.push(r));
+		this.running++;
+	}
+
+	private release(): void {
+		this.running--;
+		this.queue.shift()?.();
+	}
+
 	private async call(s: AiTarget, key: string, system: string, user: string, maxTokens: number): Promise<string> {
+		await this.slot();
+		try {
+			return await this.callNow(s, key, system, user, maxTokens);
+		} finally {
+			this.release();
+		}
+	}
+
+	/** One request, given up after a while; "too many" and server errors are tried again, twice at most. */
+	private async send(req: Parameters<typeof requestUrl>[0] & object, own: boolean): Promise<RequestUrlResponse> {
+		for (let tries = 0; ; tries++) {
+			let timer = 0;
+			const res = await Promise.race([
+				requestUrl(req),
+				new Promise<never>((_, no) => (timer = window.setTimeout(() => no(new Error("No answer after " + (own ? WAIT_OWN_MS : WAIT_MS) / 1000 + " seconds.")), own ? WAIT_OWN_MS : WAIT_MS))),
+			]).finally(() => window.clearTimeout(timer));
+			if ((res.status !== 429 && res.status < 500) || tries >= 2) return res;
+			const after = Number(res.headers?.["retry-after"] ?? res.headers?.["Retry-After"]);
+			await pause(Number.isFinite(after) && after > 0 ? Math.min(after, 20) * 1000 : tries ? 6000 : 2500);
+		}
+	}
+
+	private async callNow(s: AiTarget, key: string, system: string, user: string, maxTokens: number): Promise<string> {
 		this.lastError = "";
 		// Checked again at each call: a key never goes to an address that could be read on the way.
 		const problem = addressProblem(s.baseUrl, key !== "");
@@ -160,7 +212,8 @@ export class Ai {
 		const base = s.baseUrl.replace(/\/+$/, "");
 		const own = s.provider === "local" || s.provider === "network";
 		try {
-			const res = await requestUrl({
+			const openaiThinks = s.provider === "openai" && OPENAI_THINKS.test(s.model);
+			const res = await this.send({
 				url: base + (anthropic ? "/messages" : "/chat/completions"),
 				method: "POST",
 				headers: this.headers(s, key),
@@ -169,8 +222,8 @@ export class Ai {
 						? { model: s.model, max_tokens: maxTokens, temperature: 0.2, system, messages: [{ role: "user", content: user }] }
 						: {
 								model: s.model,
-								temperature: 0.2,
-								max_tokens: maxTokens,
+								// OpenAI's thinking models refuse max_tokens and any temperature but their own.
+								...(openaiThinks ? { max_completion_tokens: maxTokens + 1024, reasoning_effort: "minimal" } : { temperature: 0.2, max_tokens: maxTokens }),
 								// Thinking models in Ollama (like qwen3) would spend every token thinking. These jobs are small.
 								...(own ? { reasoning_effort: "none" } : {}),
 								messages: [
@@ -180,7 +233,7 @@ export class Ai {
 							},
 				),
 				throw: false,
-			});
+			}, own);
 			if (res.status === 401 && s.provider === "phone") {
 				this.lastError = `The link to ${s.app || "the Obsi app"} has ended. Set up AI again to link it.`;
 				return "";
@@ -198,6 +251,15 @@ export class Ai {
 			if (res.status >= 400) {
 				const msg = (json as { error?: { message?: string } | string } | null)?.error;
 				const text = typeof msg === "string" ? msg : msg?.message;
+				// A model the service no longer offers: say so once, plainly, with where to fix it.
+				if (res.status === 404 || /model/i.test(text ?? "") && /not (be )?found|does not exist|unknown|invalid|deprecated|decommission|no longer/i.test(text ?? "")) {
+					this.lastError = `The model "${s.model}" is not offered any more. Pick another in Settings → Clips → AI.`;
+					if (this.toldMissing !== s.model) {
+						this.toldMissing = s.model;
+						new Notice("Clips: " + this.lastError, 10000);
+					}
+					return "";
+				}
 				this.lastError = `The service said ${res.status}${text ? ": " + text.slice(0, 160) : ""}`;
 				return "";
 			}
@@ -342,7 +404,7 @@ export class Ai {
 
 	/** Step 1 of search deeper: the numbered clips that may be about the topic. Generous: step 2 looks closer. */
 	private async skim(q: string, list: FindClip[], words: string[] = []): Promise<string[] | null> {
-		const out = await this.askJson<{ ids?: unknown }>(PROMPTS.skim, "I am looking for: " + q + "\n\nMy saved quotes:\n" + numbered(list, TUNE.skimCut, 60, words), 240);
+		const out = await this.askJson<{ ids?: unknown }>(PROMPTS.skim, "I am looking for: " + q + "\n\nMy saved quotes:\n" + numbered(list, TUNE.skimCut, 60, words), 60 + list.length * 4);
 		if (!out || !Array.isArray(out.ids)) return null;
 		return toIds(out.ids, list);
 	}
@@ -381,7 +443,7 @@ export class Ai {
 			if (!Array.isArray(out?.ids)) return null;
 			const ids = out.ids
 				.map((n) => (typeof n === "number" ? n : parseInt(String(n), 10)))
-				.filter((n) => n >= 1 && n <= list.length)
+				.filter((n) => Number.isInteger(n) && n >= 1 && n <= list.length)
 				.map((n) => list[n - 1].id);
 			const unique = [...new Set(ids)];
 			this.remember(memo, key, unique);

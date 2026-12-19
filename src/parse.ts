@@ -11,6 +11,8 @@
 // The Obsi apps can add a context to a quote, written by AI: a > [!context] callout (> [!info] Context in older
 // versions) or a **Context:** line, then **Linked:** and a ^hl- id. It goes in `context`, never in `note`.
 
+import { wordCount } from "./text";
+
 export type ClipFormat = "obsi" | "obsiread" | "bible" | "readest" | "readest-old" | "quote" | "mark";
 
 export interface ParsedClip {
@@ -151,14 +153,18 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			if (/^(source|url):\s*["']?https?:\/\//i.test(lines[i])) webPage = true;
 			i++;
 		}
-		i++;
+		if (i >= lines.length) {
+			// No closing ---: the first line was a rule, not frontmatter.
+			i = 0;
+			webPage = false;
+		} else i++;
 	}
 
 	const push = (c: ParsedClip): boolean => {
 		c.text = cleanText(c.text);
 		c.note = c.note.replace(/\s+\n/g, "\n").trim();
 		const looksLikeTable = /^\|/.test(c.text) || (c.text.match(/ \| /g) ?? []).length > 1;
-		if (c.text.split(/\s+/).filter(Boolean).length < minWords || looksLikeTable) return false;
+		if (wordCount(c.text) < minWords || looksLikeTable) return false;
 		out.push(c);
 		return true;
 	};
@@ -166,12 +172,31 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 	let inHighlights = false;
 	let bible: { where: string; color: string } | null = null;
 	let inFence = false;
+	// A fence closes only with the same mark, at least as long, as Markdown says.
+	let fence = "";
+
+	const marksIn = (from: number, to: number) => {
+		for (let n = from; n <= to; n++) {
+			const raw = lines[n].replace(/^(>\s?)+/, "");
+			const found = withoutCode(raw).match(/==[^=\n]+==/g);
+			if (!found) continue;
+			// A block id belongs to the whole paragraph: it sits at the end of its last line, or on a line after it.
+			let last = n;
+			const quoted = /^>/.test(lines[n]);
+			while (last + 1 < lines.length && (quoted ? /^>\s?\S/.test(lines[last + 1]) && !/^>\s?\[!/.test(lines[last + 1]) : !startsBlock(lines[last + 1]))) last++;
+			const after = lines[last + 1] ?? "";
+			const tb = { id: takeBlockId(lines[last].replace(/^(>\s?)+/, "")).id || OWN_ID.exec(after)?.[1] || (!after.trim() ? OWN_ID.exec(lines[last + 2] ?? "")?.[1] ?? "" : "") };
+			for (const m of found) push({ text: m, color: colorOf(m), where: "", link: "", note: "", context: "", tags: [], line: n, endLine: n, blockId: tb.id, format: "mark" });
+		}
+	};
 
 	while (i < lines.length) {
 		const line = lines[i];
 
-		if (/^\s*(```|~~~)/.test(line)) {
+		const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+		if (f && (!inFence || (f[1][0] === fence[0] && f[1].length >= fence.length && line.trim() === f[1]))) {
 			inFence = !inFence;
+			fence = inFence ? f[1] : "";
 			i++;
 			continue;
 		}
@@ -203,7 +228,8 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 
 			// A Readest note belongs to the highlight just before it.
 			if (/^\[!readest-note\]/i.test(first)) {
-				const last = out[out.length - 1];
+				// Only when that highlight was kept and sits right above; a dropped one must not pass its note on.
+				const last = out[out.length - 1]?.endLine >= start - 2 ? out[out.length - 1] : undefined;
 				const note = block.slice(firstIdx + 1).join("\n").trim();
 				if (last && note) {
 					last.note = (last.note ? last.note + "\n" : "") + note;
@@ -220,7 +246,11 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			let textLines = block;
 			if (callout) {
 				const type = callout[1].toLowerCase();
-				if (type !== "readest-highlight" && type !== "quote") continue; // some other callout, not a clip
+				if (type !== "readest-highlight" && type !== "quote") {
+					// Some other callout is not a clip, but ==marked== words in it are.
+					if (marks) marksIn(start, end);
+					continue;
+				}
 				format = type === "quote" ? "quote" : "readest";
 				color = (callout[2] ?? "").toLowerCase();
 				const wl = /^\[([^\]]+)\]\(([^)]+)\)/.exec(callout[3]);
@@ -269,6 +299,11 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			let text = kept.join("\n");
 			// A plain quote with no marks, no colour and no link back is the author's quote, not a highlight.
 			if (format === "quote" && !callout && !plainQuotes && !/==|🟡|🔴|🟢|🔵|🟣|🟠/u.test(text) && !ARROW_LINK.test(text) && !blockId) continue;
+			// A plain quote with only some words marked: the marked words are the clips, as in a paragraph.
+			if (format === "quote" && !callout && marks && /==/.test(text) && !ARROW_LINK.test(text) && /[\p{L}\p{N}]{2,}/u.test(withoutCode(text).replace(/==[^=\n]+==/g, " ").replace(/\^[\w-]+\s*$/, ""))) {
+				marksIn(start, end);
+				continue;
+			}
 			const arrow = ARROW_LINK.exec(text);
 			if (arrow) {
 				link = arrow[2];
@@ -347,11 +382,12 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 				}
 			}
 			if (!blockId && i < lines.length) {
-				const own = /^\^([A-Za-z0-9-]+)\s*$/.exec(lines[i]);
-				if (own) {
-					blockId = own[1];
-					end = i;
-					i++;
+				// An id on its own line after the quote, right after it or after one blank line.
+				const at = OWN_ID.test(lines[i]) ? i : !lines[i].trim() && OWN_ID.test(lines[i + 1] ?? "") ? i + 1 : -1;
+				if (at >= 0) {
+					blockId = OWN_ID.exec(lines[at])?.[1] ?? "";
+					end = at;
+					i = at + 1;
 				}
 			}
 			push({ text, color, where, link, note, context: contextWords(context), tags: [...new Set(tags)], line: start, endLine: end, blockId, format });
@@ -366,8 +402,11 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			let note = "";
 			let inNote = false;
 			i++;
+			let ownId = "";
 			while (i < lines.length && /^\s{2,}\S/.test(lines[i])) {
-				const l = lines[i].trim();
+				const cut = takeBlockId(lines[i].trim());
+				if (cut.id) ownId = cut.id;
+				const l = cut.rest.trim();
 				const pg = /^\*page (\S+)\*$/i.exec(l);
 				const nt = /^\*\*Note:\*\*\s*(.*)$/.exec(l);
 				if (pg) where = "Page " + pg[1];
@@ -379,20 +418,27 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 				i++;
 			}
 			const tb = takeBlockId(textLines.join("\n"));
-			push({ text: tb.rest, color: "", where, link: "", note, context: "", tags: [], line: start, endLine: i - 1, blockId: tb.id, format: "readest-old" });
+			push({ text: tb.rest, color: "", where, link: "", note, context: "", tags: [], line: start, endLine: i - 1, blockId: tb.id || ownId, format: "readest-old" });
 			continue;
 		}
 
-		if (marks) {
-			const found = line.match(/==[^=\n]+==/g);
-			if (found) {
-				const tb = takeBlockId(line);
-				for (const m of found) push({ text: m, color: colorOf(m), where: "", link: "", note: "", context: "", tags: [], line: i, endLine: i, blockId: tb.id, format: "mark" });
-			}
-		}
+		if (marks) marksIn(i, i);
 		i++;
 	}
 	return out;
+}
+
+/** A block id on a line of its own. */
+const OWN_ID = /^\^([A-Za-z0-9-]+)\s*$/;
+
+/** True when this line starts a new block, so a paragraph ends before it. */
+function startsBlock(line: string): boolean {
+	return !line.trim() || /^\s*(>|#{1,6}\s|[-*+]\s|\d+[.)]\s|```|~~~|\||\^[\w-]+\s*$)/.test(line);
+}
+
+/** Blanks out `code` and $math$, keeping the length, so == inside them is not a mark. */
+function withoutCode(line: string): string {
+	return line.replace(/(`+)[^`]*?\1|\$\$[^$]*\$\$|\$[^$\s][^$]*?\$/g, (m) => " ".repeat(m.length));
 }
 
 /** True when an app writes this note over, so a block id added by hand would be lost. */

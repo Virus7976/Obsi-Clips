@@ -23,7 +23,7 @@
 
 .oc-muted { color: var(--text-muted); }
 .oc-pad { padding: var(--size-4-4) var(--size-4-2); }
-.is-hidden { display: none !important; }
+:is(.oc-library, .oc-panel, .oc-modal) .is-hidden { display: none !important; }
 
 /* ---------------------------------------------------------------- Library */
 

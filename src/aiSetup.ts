@@ -176,7 +176,13 @@ export class AiSetupModal extends Modal {
 		const f = el.createEl("label", { cls: "oc-ai-field" });
 		f.createSpan({ cls: "oc-ai-label", text: "Computer" });
 		const host = f.createEl("input", { type: "text", attr: { placeholder: "192.168.1.20", inputmode: "url", spellcheck: "false", autocomplete: "off" } });
-		host.value = s.provider === "network" ? new URL(s.baseUrl).hostname : ((this.app.loadLocalStorage(NET_KEY) as string | null) ?? "");
+		let saved = "";
+		try {
+			saved = s.provider === "network" ? new URL(s.baseUrl).hostname : "";
+		} catch {
+			saved = "";
+		}
+		host.value = saved || ((this.app.loadLocalStorage(NET_KEY) as string | null) ?? "");
 		const look = f.createEl("button", { text: "Look", attr: { type: "button" } });
 		this.netEl = el.createDiv({ cls: "oc-ai-list" });
 		const go = async () => {
