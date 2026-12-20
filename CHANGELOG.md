@@ -1,5 +1,12 @@
 # What's new
 
+## 1.1.1 (20 Dec 2026)
+
+**Clips shows the rest of the Obsi family.**
+
+- Settings ends with Part of the Obsi family: the other Obsi apps and plugins, each with one line on what it does and a Get it button.
+- The README shows the whole family and how the apps and plugins work together.
+
 ## 1.1.0 (19 Dec 2026)
 
 **Clips reads the new notes from ObsiTube, ObsiRead and ObsiLearn.**

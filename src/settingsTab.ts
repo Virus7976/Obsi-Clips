@@ -8,6 +8,7 @@ import { KeysModal } from "./vim";
 import { wayById, wayTextNow } from "./insert";
 import { PRESET_WAYS, WAY_FIELDS, type Way } from "./ways";
 import WEB_CLIPPER_TEMPLATE from "../web-clipper/clips-web-clipper.json";
+import { memberDesc, otherMembers } from "./obsiFamily";
 
 type Obj = Record<string, unknown>;
 
@@ -456,6 +457,18 @@ export class ClipsSettingTab extends PluginSettingTab {
 					},
 					toggle("Show what's new after an update", "Open the list of changes once after each update.", "showWhatsNew"),
 				],
+			},
+			{
+				type: "group",
+				heading: "Part of the Obsi family",
+				items: otherMembers("clips").map((m): SettingDefinition => ({
+					name: m.name,
+					desc: memberDesc(m),
+					aliases: ["Obsi"],
+					render: (setting) => {
+						setting.addButton((b) => b.setButtonText("Get it").onClick(() => window.open(m.url, "_blank")));
+					},
+				})),
 			},
 		];
 	}
