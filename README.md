@@ -56,7 +56,7 @@ All buttons on a phone are big enough to tap. Card buttons are always visible, n
 
 ## Commands
 
-Five commands, so they are easy to put on keys. None has a key at first. Set keys in **Settings → Hotkeys**: search for "Clips".
+None has a key at first. Set keys in **Settings → Hotkeys**: search for "Clips". The ones about "the clip at the cursor" show only when the cursor is on a clip: in its own note, or on a clip you put in your note (a quote, an embed or a link to it).
 
 | Command | What it does |
 |---|---|
@@ -65,6 +65,14 @@ Five commands, so they are easy to put on keys. None has a key at first. Set key
 | **Search in side bar** | Opens the side bar with the cursor in its search, even while you write in a note. Escape clears the search, and Escape again goes back to your note. The side bar tab that was there before comes back when you put a clip in. |
 | **Search deeper with AI** | With AI set up, AI looks deeper for what is in the search box of the library or side bar, and the list moves to what it finds. It has no key of its own: give it one here. |
 | **Save copied text as a clip** | Saves the text you copied as a clip in `Obsi/Clips/Inbox.md`. When the copied text ends with a web address, as a copy from a browser often does, the clip links to it. Text that is a clip already is not saved twice. |
+| **Gather highlights for this note** | Lists the clips that fit the note you write, ticked, grouped by source, person or idea, tag or colour. **Put in** makes an outline at the cursor: a heading for each group and each clip cited the default way, so you can write around them. |
+| **Go to a person, place or idea** | Search the people, places, works and ideas from the Obsi apps' analyses. Enter opens the note, and the side bar lists their clips. Ctrl+Enter shows their clips in the library. |
+| **Open the original of the clip at the cursor** | The video at the second, the web page at the words, the book at its page. |
+| **Open the clip at the cursor where it was clipped** | From a quote or link in your note to the clip in its own note. |
+| **Show where the clip at the cursor is used** | Every note that quotes, embeds or links to it. |
+| **Change the colour of the clip at the cursor** | Pick a colour by its name or your word for it. Undo is in the notice. |
+| **Name highlight colours** | Give a colour your own word, like Idea for Yellow. |
+| **Make this Web Clipper note a clip** | Puts a Web Clipper note in the Obsi apps' shape. See [Clip from the web](#clip-from-the-web). |
 
 Everything else is in the library's **⋯** menu, the right-click menu in a note, and Settings.
 
@@ -159,7 +167,7 @@ Every clip in one place. It looks like a Bases cards view: the clips fill the pa
 
 ![The library as cards](docs/media/library-cards.png)
 
-- **Search** with words, `#tag`, `is:unused`, `is:used`, `is:starred`, `is:archived`, `is:noted`, `is:today`, `is:analysed`, `about:lovelace`, `color:green` or `type:book`.
+- **Search** with words, `#tag`, `is:unused`, `is:used`, `is:starred`, `is:archived`, `is:noted`, `is:today`, `is:analysed`, `about:lovelace`, `color:green` (or your word for a colour, `color:idea`), `type:book`, `from:breach` (a word of the source or author) or `since:7` (clipped in the last 7 days; `2w`, `3m`, `1y` work too). The same words work in **Put a clip in**.
 - **Sort** by best match, date clipped, times used, last used, source, length, colour or shuffle.
 - **Reverse** any sort with the arrow button next to it.
 - **Filter** by type, colour, used or not, starred or archived, has your note, date clipped, tags, people and ideas, and sources. It is one menu, like Obsidian's own. Each filter shows as a chip you can remove.
@@ -184,6 +192,7 @@ Use Clips without the mouse, in the side bar and the library. On by default. Tur
 | `y` `c` | Copy as a quote |
 | `o` | Open where it came from |
 | `s` | Star or unstar |
+| `p` | Change its colour |
 | `u` | Where it is used |
 | `r` | Related clips: the same people, ideas or tags, from any app |
 | `Space` `za` | Show all of the clip |
@@ -227,6 +236,8 @@ Clips reads what ObsiTube, ObsiRead and ObsiLearn write, and shows it where it h
 **Clips for today.** A few clips you have not used for a while, the same all day. They show in the side bar when no note is open, or when nothing fits the note. Find them with `is:today`, or **Clips for today** in the library's **⋯** menu and the side bar's Filter. A clip with an analysis that links people many of your clips share comes up more often, and so does a starred clip or one with your note. A clip used or put in during the last 30 days does not come up.
 
 **Opening the original on a computer.** An ObsiTube link opens nothing on a computer, so a YouTube clip opens on YouTube at the same second. A film clip opens the film on IMDb. An ObsiRead clip opens the page it came from. On a phone, the app's own link opens the app, as before.
+
+**Highlight colours.** Name a colour in an Obsi app's colour guide (Idea for Yellow), and the app writes `Highlight colours.md` into its folder. Clips reads it: the word shows beside the clip's colour dot, in Filter and in Group by colour, and `color:idea` finds them. Name colours here too, in **Settings → Highlight colours** or with **Name highlight colours**. A word here wins over the apps'. `color:` also takes a colour's name (`color:red`) or its job in the colour guide (`color:peril`).
 
 **Films and shows.** A film clip shows its year, and a show its season and episode, from the film's note.
 
@@ -288,13 +299,25 @@ How it avoids merge conflicts: [obsi-core/docs/gitsync.md](https://github.com/Vi
 
 ## Clip from the web
 
-Use Obsidian's free **Web Clipper** browser extension with the Clips template:
+Clips reads what Obsidian's free **Web Clipper** browser extension saves, and treats a highlight from a web page like one from ObsiRead: it has a colour, a link that opens the page at its words, your note under it, and it shows in the side bar, the library, search and filters next to the Obsi apps' clips.
+
+**Notes you already have.** Any note with the page's address in `source:` or `url:` (Web Clipper writes `source:`) counts as a web page:
+
+- Its `==highlights==` are clips at any length, even one word. A highlight that runs through bold or italics, which Web Clipper writes as `==a== **==b==**`, is one clip.
+- `<mark>` highlights count too, with their colour when the page gave one.
+- Each clip links to the page at its words (`#:~:text=`, as ObsiRead makes them). **Open the original** scrolls the browser to them and marks them.
+- The heading a highlight is under is its place, like a book's chapter.
+- Web Clipper's own `{{highlights}}` list (`- the words` under Highlights) reads as web clips, not as a book.
+
+Nothing is written into these notes until you ask. **Make this Web Clipper note a clip** (also in the note's right-click menu) puts it in the Obsi apps' shape: each highlight goes under `## Highlights` as `> ==🟡the words== [↗](link to the words)`, and the marks in the page's text go back to plain words, so a highlight is never in the note twice. Its words do not change, so its stars, tags and uses stay. Undo is in the notice.
+
+**New clips, in the Obsi shape from the start.** Use the template:
 
 1. In Clips settings, click **Web Clipper template**. It copies the template.
-2. In Web Clipper's settings, click **Import** and paste it. Or download [clips-web-clipper.json](web-clipper/clips-web-clipper.json) and drop it there.
-3. On a page, highlight with Web Clipper's highlighter, then clip with the **Clips** template.
+2. In Web Clipper's settings, click **Import** and paste it. Or download [obsi-template.json](web-clipper/obsi-template.json) and drop it there.
+3. On a page, highlight with Web Clipper's highlighter, then clip with the **Clips (Obsi style)** template.
 
-The note goes to `Obsi/Web`, next to the Obsi apps' notes. It has only your highlights, each as a clip, with the page's title, link and author. No full page. Write your own note under a highlight and it shows on the clip, as in ObsiRead. Selected text works too when you have no highlights.
+The note goes to `Obsi/Web`, next to the Obsi apps' notes. Each highlight is a `> ==🟡the words==` quote, with the page's title, address, author and date. A note you added to a highlight in Web Clipper goes under its quote. Web Clipper's highlights have no colour, so they all start yellow. Clips adds the link to the words when you open it. Write your own note under a highlight and it shows on the clip, as in ObsiRead. Change a highlight's colour with `p` on the clip, or **Colour…** in its menu. Selected text works when you have no highlights; with neither, the whole page is saved, and its marks count. The template uses Web Clipper's `{% for %}` loops, which need a recent Web Clipper. The older template, [clips-web-clipper.json](web-clipper/clips-web-clipper.json), still works.
 
 ## Clip formats it reads
 
@@ -304,7 +327,8 @@ The note goes to `Obsi/Web`, next to the Obsi apps' notes. It has only your high
 | ObsiRead | A `>` quote with a marked line and a link to the article |
 | Obsi Bible | A `### Book 4:23 · BSB · Yellow` heading with a `>` quote |
 | Readest | A list item with the highlight and `*page 12*`, and an optional `**Note:**` |
-| Web Clipper (Clips template) | A `> ==marked==` quote per highlight, under a `source:` link. Your note is the paragraph after it. |
+| Web Clipper (Clips template) | A `> ==🟡marked==` quote per highlight, under a `source:` link. Your note is the paragraph after it. |
+| Web Clipper (any template) | `==highlights==` and `<mark>` in the saved page, or its `{{highlights}}` list, under a `source:` link |
 | Any note | Any `==marked==` text inside a paragraph or a quote |
 
 Plain `>` quotes with no marks can count too. Turn on **Plain quotes count** in **Where clips are**.

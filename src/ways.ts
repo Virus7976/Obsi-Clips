@@ -15,8 +15,8 @@ export interface Way {
 
 /** The ways Clips starts with. You can edit, add, remove and reorder them in Settings. */
 export const PRESET_WAYS: Way[] = [
-	{ id: "callout", name: "Quote callout", template: "> [!quote] {{link}}{{#where}} · {{wherelink}}{{/where}}\n> {{text}}" },
-	{ id: "quote", name: "Quote", template: "> {{text}}\n>\n> — {{link}}{{#where}}, {{wherelink}}{{/where}}" },
+	{ id: "callout", name: "Quote callout", template: "> [!quote] {{link}}{{#where}} · {{wherelink}}{{/where}}{{^where}}{{#original}} · {{original}}{{/original}}{{/where}}\n> {{text}}" },
+	{ id: "quote", name: "Quote", template: "> {{text}}\n>\n> {{link}}{{#where}}, {{wherelink}}{{/where}}{{^where}}{{#original}} {{original}}{{/original}}{{/where}}" },
 	{ id: "inline", name: "Inline quote", template: "“{{text}}” ({{link}}{{#where}}, {{where}}{{/where}})", inline: true },
 	{ id: "footnote", name: "Footnote", template: "“{{text}}”[^{{fn}}]", footnote: "[^{{fn}}]: {{link}}{{#where}}, {{where}}{{/where}}{{#author}}, {{author}}{{/author}}", inline: true },
 	{ id: "embed", name: "Embed", template: "{{embed}}" },
@@ -41,6 +41,7 @@ export const WAY_FIELDS: [string, string][] = [
 	["page", "Page number only"],
 	["time", "Time in the video only"],
 	["url", "Web address of the original"],
+	["original", "A ↗ link to the original: the page at the words, the video at the second"],
 	["note", "Your note on the clip"],
 	["tags", "The clip's tags, as #tags"],
 	["date", "Today, as YYYY-MM-DD"],
@@ -171,10 +172,18 @@ export function waysFrom(raw: unknown): Way[] {
 		let id = typeof r.id === "string" && r.id ? r.id : "way-" + out.length;
 		// Two ways with one id would share a number key and a "Use for Enter".
 		while (out.some((w) => w.id === id)) id += "-2";
-		out.push({ id, name: r.name, template: r.template, footnote: typeof r.footnote === "string" && r.footnote ? r.footnote : undefined, inline: !!r.inline });
+		// A preset never changed by hand gets this version's template: its link to the original came in 1.3.0.
+		const template = OLD_PRESETS[id] === r.template ? (PRESET_WAYS.find((w) => w.id === id)?.template ?? r.template) : r.template;
+		out.push({ id, name: r.name, template, footnote: typeof r.footnote === "string" && r.footnote ? r.footnote : undefined, inline: !!r.inline });
 	}
 	return out.length ? out : PRESET_WAYS.map((w) => ({ ...w }));
 }
+
+/** The preset templates before 1.3.0, by id. */
+const OLD_PRESETS: Record<string, string> = {
+	callout: "> [!quote] {{link}}{{#where}} · {{wherelink}}{{/where}}\n> {{text}}",
+	quote: "> {{text}}\n>\n> — {{link}}{{#where}}, {{wherelink}}{{/where}}",
+};
 
 /** The ways for someone who used Clips before ways existed: their callout type and switches carry over. */
 export function waysFromOld(old: { calloutType?: string; insertWhere?: boolean; insertNote?: boolean }): Way[] {

@@ -45,7 +45,7 @@ export function filterMenu(plugin: ClipsPlugin, q: Query, e: MouseEvent, done: (
 		label("Colour");
 		for (const col of COLORS) {
 			const n = colorCounts.get(col) ?? 0;
-			if (n || q.colors.includes(col)) pick(col[0].toUpperCase() + col.slice(1), q.colors.includes(col), () => (q.colors = toggle(q.colors, col)), n);
+			if (n || q.colors.includes(col)) pick(plugin.colourLabel(col), q.colors.includes(col), () => (q.colors = toggle(q.colors, col)), n);
 		}
 	}
 	const one = <T extends string>(title: string, value: T, options: [T, string][], set: (v: T) => void) => {
@@ -134,7 +134,7 @@ export function filterChips(plugin: ClipsPlugin, el: HTMLElement, q: Query, done
 		});
 	};
 	for (const k of q.kinds) chip(KINDS.find((x) => x.id === k)?.name ?? k, () => (q.kinds = q.kinds.filter((x) => x !== k)));
-	for (const c of q.colors) chip(c[0].toUpperCase() + c.slice(1), () => (q.colors = q.colors.filter((x) => x !== c)));
+	for (const c of q.colors) chip(plugin.colourLabel(c), () => (q.colors = q.colors.filter((x) => x !== c)));
 	if (q.use !== "any") chip(q.use === "unused" ? "Not used yet" : q.use === "used" ? "Used" : "Used 3+ times", () => (q.use = "any"));
 	if (q.saved !== "any") chip(q.saved === "starred" ? "Starred" : "Archived", () => (q.saved = "any"));
 	if (q.noted !== "any") chip(q.noted === "yes" ? "Has my note" : "No note", () => (q.noted = "any"));

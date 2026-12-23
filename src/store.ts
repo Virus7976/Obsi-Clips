@@ -34,7 +34,7 @@ interface ReadCache {
 	opts: string;
 	files: Record<string, [number, number, 0 | 1, ParsedClip[]]>;
 }
-const PARSE_VERSION = 2;
+const PARSE_VERSION = 3;
 
 interface UseCache {
 	v: number;

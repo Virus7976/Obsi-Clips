@@ -22,7 +22,7 @@ export class ClipSuggest extends SuggestModal<Hit> {
 	) {
 		super(plugin.app);
 		this.modalEl.addClass("oc-suggest");
-		this.setPlaceholder("Search clips, #tag, is:unused");
+		this.setPlaceholder("Search clips, #tag, color:, from:, about:, since:7");
 		this.limit = 80;
 		this.setInstructions([
 			{ command: "↵", purpose: plugin.settings.enterPicks ? "pick words" : "put in" },
@@ -90,7 +90,8 @@ export class ClipSuggest extends SuggestModal<Hit> {
 		const meta = el.createDiv({ cls: "oc-meta" });
 		const src = meta.createSpan({ cls: "oc-src" });
 		setIcon(src.createSpan({ cls: "oc-src-icon" }), kindIcon(c.kind));
-		src.createSpan({ text: c.source + (c.places[0].where ? " · " + c.places[0].where : "") });
+		const word = c.places[0].color ? this.plugin.colours.words[c.places[0].color] : "";
+		src.createSpan({ text: (word ? word + " · " : "") + c.source + (c.places[0].where ? " · " + c.places[0].where : "") });
 		meta.createSpan({ cls: "oc-used" + (c.uses.length ? " is-used" : ""), text: usedLabel(c) });
 	}
 

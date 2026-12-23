@@ -7,7 +7,8 @@ import { GET_MB, KEEP_MB } from "./meaning";
 import { KeysModal } from "./vim";
 import { wayById, wayTextNow } from "./insert";
 import { PRESET_WAYS, WAY_FIELDS, type Way } from "./ways";
-import WEB_CLIPPER_TEMPLATE from "../web-clipper/clips-web-clipper.json";
+import WEB_CLIPPER_TEMPLATE from "../web-clipper/obsi-template.json";
+import { APP_COLOURS } from "./colours";
 import { memberDesc, otherMembers } from "./obsiFamily";
 
 type Obj = Record<string, unknown>;
@@ -140,7 +141,7 @@ export class ClipsSettingTab extends PluginSettingTab {
 					addItem: {
 						name: "Add a way",
 						action: () => {
-							s.ways.push({ id: "way-" + Date.now().toString(36), name: "New way", template: "> {{text}}\n> — {{link}}" });
+							s.ways.push({ id: "way-" + Date.now().toString(36), name: "New way", template: "> {{text}}\n>\n> {{link}}" });
 							void save();
 						},
 					},
@@ -182,7 +183,7 @@ export class ClipsSettingTab extends PluginSettingTab {
 					{ name: "What's new", desc: "What changed in each version.", action: () => void this.plugin.openWhatsNew() },
 					{
 						name: "Web Clipper template",
-						desc: "Copies a template for Obsidian Web Clipper. Paste it with Import in Web Clipper's settings. Your highlights on a page then go to Obsi/Web, where Clips finds them.",
+						desc: "Copies a template for Obsidian Web Clipper. Paste it with Import in Web Clipper's settings. Your highlights on a page then go to Obsi/Web in the Obsi apps' shape: a colour, a link back to the words, and room for your note.",
 						action: () => {
 							void navigator.clipboard.writeText(JSON.stringify(WEB_CLIPPER_TEMPLATE, null, 2));
 							new Notice("Web Clipper template copied");
@@ -279,6 +280,22 @@ export class ClipsSettingTab extends PluginSettingTab {
 											});
 										}).open(),
 								},
+							},
+						],
+					},
+					{
+						type: "page",
+						name: "Highlight colours",
+						desc: "Your own word for each colour, like Idea for Yellow. Search it with color:idea.",
+						displayValue: () => APP_COLOURS.filter((c) => this.plugin.colours.words[c.id]).map((c) => this.plugin.colours.words[c.id]).join(", ") || "Not named",
+						items: [
+							{
+								type: "group",
+								items: APP_COLOURS.map((c) => ({
+									name: c.emoji + " " + c.name,
+									desc: this.plugin.colours.appWords()[c.id] ? `${this.plugin.colours.appWords()[c.id]} in the Obsi apps. A word here wins.` : `Empty: ${c.job}, from the colour guide.`,
+									control: { type: "text", key: `colourNames.${c.id}`, placeholder: this.plugin.colours.appWords()[c.id] ?? c.job },
+								})),
 							},
 						],
 					},

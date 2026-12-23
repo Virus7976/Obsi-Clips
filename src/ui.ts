@@ -1,4 +1,5 @@
 // Pieces shared by the screens: the clip card, the clip menu, and small pickers.
+import { recolour } from "./tools";
 import { FuzzySuggestModal, Menu, Modal, Notice, Platform, SuggestModal, TFile, TFolder, setIcon, type App, type FuzzyMatch } from "obsidian";
 import type ClipsPlugin from "./main";
 import { KINDS, type Clip, type Entity, type Kind, type Place } from "./model";
@@ -125,6 +126,9 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	showText(false);
 	const note = p.note.trim();
 	const context = (p.context ?? "").trim();
+	// Your word for the clip's colour ("Idea"), beside its dot. Only a word you gave: a colour alone says nothing new.
+	const word = p.color ? (plugin.colours.words[p.color] ?? "") : "";
+	if (p.color) card.setAttr("aria-label", plugin.colourLabel(p.color));
 	if (o.props) {
 		// As a Bases card: each detail is a property, its name in small grey letters over its value.
 		const prop = (name: string, cls = "") => {
@@ -138,7 +142,7 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 		if (c.analysis?.about.length && !o.compact) entityChips(prop("people and ideas", "oc-prop-ents"), plugin, c.analysis.about);
 		const src = prop(c.kind === "video" ? "video" : c.kind === "article" ? "article" : c.kind === "film" ? "film" : "source", "oc-prop-src");
 		setIcon(src.createSpan({ cls: "oc-src-icon" }), kindIcon(c.kind));
-		src.createSpan({ cls: "oc-src-name", text: c.source + filmBit(c) + (p.where ? " · " + p.where : "") });
+		src.createSpan({ cls: "oc-src-name", text: (word ? word + " · " : "") + c.source + filmBit(c) + (p.where ? " · " + p.where : "") });
 		const usedLine = prop("used");
 		const usedBtn = usedLine.createEl("button", { cls: "oc-used" + (c.uses.length ? " is-used" : ""), text: c.uses.length ? `${c.uses.length}×` : "Not yet", attr: { type: "button" } });
 		usedBtn.addEventListener("click", (e) => {
@@ -171,6 +175,7 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 		setIcon(src.createSpan({ cls: "oc-src-icon" }), kindIcon(c.kind));
 		src.createSpan({ text: c.source + filmBit(c) });
 	}
+	if (word && !o.quiet) meta.createSpan({ cls: "oc-colour-word", text: word });
 	if (p.where) meta.createSpan({ cls: "oc-where", text: p.where });
 	if (o.quiet) {
 		if (st.star) setIcon(meta.createSpan({ cls: "oc-star-mark", attr: { "aria-label": "Starred" } }), "star");
@@ -244,6 +249,7 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 			if (e.key === "c") void plugin.copyClip(c);
 			else if (e.key === "o") void plugin.openPlace(c);
 			else if (e.key === "s") plugin.toggleStar(c);
+			else if (e.key === "p") recolour(plugin, c);
 			else if (e.key === "u" && c.uses.length) new UsesModal(plugin, c).open();
 			else if (e.key === "r") {
 				const related = plugin.analysis.related(c, 40);
@@ -302,6 +308,7 @@ export function clipMenu(plugin: ClipsPlugin, c: Clip, at: MouseEvent | { x: num
 	if (related.length) m.addItem((i) => i.setSection("open").setTitle(`Related clips (${related.length})`).setIcon("git-fork").onClick(() => new RelatedModal(plugin, c, related).open()));
 	m.addItem((i) => i.setSection("keep").setTitle(st.star ? "Unstar" : "Star").setIcon(st.star ? "star-off" : "star").onClick(() => plugin.toggleStar(c)));
 	m.addItem((i) => i.setSection("keep").setTitle("Edit tags…").setIcon("tags").onClick(() => new TagsModal(plugin, [c]).open()));
+	m.addItem((i) => i.setSection("keep").setTitle(p.color ? `Colour: ${plugin.colourLabel(p.color)}…` : "Colour…").setIcon("palette").onClick(() => recolour(plugin, c, p)));
 	m.addItem((i) => i.setSection("keep").setTitle("Clips like this").setIcon("sparkle").onClick(() => plugin.openLibrary({ text: likeQuery(c) })));
 	m.addItem((i) => i.setSection("danger").setTitle(st.arch ? "Bring back" : "Archive").setIcon(st.arch ? "archive-restore" : "archive").onClick(() => plugin.toggleArchive(c)));
 	m.onHide(() => {

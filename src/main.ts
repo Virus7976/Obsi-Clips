@@ -21,6 +21,8 @@ import { MeaningIndex } from "./meaning";
 import { hashId, keywords, normalize, plural } from "./text";
 import { linkToOpen, originalToOpen } from "./links";
 import { NotePicker, UsesModal } from "./ui";
+import { clipAtCursor, colourFor, ColourKeys, gather, goToEntity, isWebNote, makeClipNote, nameColours, recolour } from "./tools";
+import { colourLabel } from "./colours";
 
 export default class ClipsPlugin extends Plugin {
 	data!: PluginData;
@@ -28,6 +30,8 @@ export default class ClipsPlugin extends Plugin {
 	ai!: Ai;
 	meaning!: MeaningIndex;
 	analysis!: AnalysisIndex;
+	/** The words you gave your highlight colours, here and in the Obsi apps. */
+	colours!: ColourKeys;
 	target!: Target;
 	private saveTimer = 0;
 	/** data.json has changes not yet written. */
@@ -49,6 +53,9 @@ export default class ClipsPlugin extends Plugin {
 		this.store = new ClipStore({ app: this.app, data: this.data, saveSoon: () => this.saveSoon(), dir, onMerged: (clips) => this.analysis.join(clips) });
 		this.meaning = new MeaningIndex(this.app, dir, () => this.settings.index, () => this.store.clips);
 		queryCtx.today = () => new Set(this.todayClips().map((c) => c.id));
+		this.colours = new ColourKeys(this);
+		queryCtx.colourOf = (w) => colourFor(this, w);
+		queryCtx.colourName = (id) => this.colourLabel(id);
 
 		this.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, this));
 		this.registerView(PANEL_VIEW, (leaf) => new PanelView(leaf, this));
@@ -70,16 +77,27 @@ export default class ClipsPlugin extends Plugin {
 			if (leaf?.view instanceof MarkdownView) this.under = null;
 		}));
 		this.target.onBack = () => void this.backUnder(this.under);
-		this.registerEvent(this.app.vault.on("modify", (f) => f instanceof TFile && f.extension === "md" && this.store.noteChanged(f.path)));
-		this.registerEvent(this.app.vault.on("create", (f) => f instanceof TFile && f.extension === "md" && this.store.noteChanged(f.path)));
+		this.registerEvent(this.app.vault.on("modify", (f) => {
+			if (!(f instanceof TFile) || f.extension !== "md") return;
+			this.store.noteChanged(f.path);
+			this.colours.changed(f.path);
+		}));
+		this.registerEvent(this.app.vault.on("create", (f) => {
+			if (!(f instanceof TFile) || f.extension !== "md") return;
+			this.store.noteChanged(f.path);
+			this.colours.changed(f.path);
+		}));
 		this.registerEvent(this.app.vault.on("delete", (f) => {
 			if (!(f instanceof TFile)) return;
 			this.store.noteDeleted(f.path);
+			this.colours.changed(f.path);
 			this.analysis.noteGone(f.path);
 		}));
 		this.registerEvent(this.app.vault.on("rename", (f, old) => {
 			if (f instanceof TFile) {
 				this.store.noteRenamed(f.path, old);
+				this.colours.changed(f.path);
+				this.colours.changed(old);
 				this.analysis.noteGone(old);
 				this.analysis.noteChanged(f);
 			} else if (f instanceof TFolder) this.folderRenamed(f.path, old);
@@ -106,6 +124,9 @@ export default class ClipsPlugin extends Plugin {
 			this.store.trigger("change");
 		}));
 		this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
+			if (file instanceof TFile && file.extension === "md" && isWebNote(this, file)) {
+				menu.addItem((i) => i.setTitle("Make this a clip").setIcon("quote").onClick(() => void makeClipNote(this, file)));
+			}
 			if (!(file instanceof TFile) || file.extension !== "obsi") return;
 			menu.addItem((i) => i.setTitle("Make a clip note").setIcon("quote").onClick(() => void this.importObsi(file)));
 		}));
@@ -121,6 +142,7 @@ export default class ClipsPlugin extends Plugin {
 	onunload() {
 		this.unloaded = true;
 		this.store.stop();
+		this.colours.stop();
 		this.meaning.stop();
 		this.analysis.stop();
 		window.clearTimeout(this.saveTimer);
@@ -201,6 +223,7 @@ export default class ClipsPlugin extends Plugin {
 		this.afterBuild(fresh);
 		// Built again once Obsidian has read every note's details (the resolved event), in case some were missing now.
 		void this.analysis.build();
+		void this.colours.load();
 		// A .obsi file dropped into the vault: offer to make its clip note. Only from now on: Obsidian sends a
 		// create for every file while it opens the vault.
 		this.registerEvent(this.app.vault.on("create", (f) => {
@@ -235,6 +258,7 @@ export default class ClipsPlugin extends Plugin {
 		if (["marks", "plainQuotes", "minWords", "countQuotes", "scope", "ignoreFolders"].includes(key)) void this.store.rebuild();
 		if (key === "scope" && this.store.needsFolders) this.openSetup();
 		if (key === "badges" || key === "hideIds") redrawBadges(this);
+		if (key.startsWith("colourNames.")) this.colours.update();
 		if (key.startsWith("panel") || key === "ai.order") this.redrawPanel();
 		if (key === "libraryLook") for (const leaf of this.app.workspace.getLeavesOfType(LIBRARY_VIEW)) if (leaf.view instanceof LibraryView) leaf.view.redraw();
 		if (key === "index.on") void this.meaning.turned(this.settings.index.on);
@@ -304,8 +328,8 @@ export default class ClipsPlugin extends Plugin {
 	// Commands and menus
 	// -----------------------------------------------------------------------
 
-	// Five commands, each one complete. Everything else is in the library's menu, the editor's
-	// right-click menu and Settings, so the command list stays short.
+	// Each command is complete on its own. What acts on one clip also sits in its menu and the editor's
+	// right-click menu, and every command can have a key in Settings > Hotkeys.
 	private addCommands() {
 		this.addCommand({ id: "put-clip", name: "Put a clip in", callback: () => this.openPicker() });
 		this.addCommand({ id: "open-library", name: "Open library", callback: () => this.openLibrary({}, true) });
@@ -313,6 +337,78 @@ export default class ClipsPlugin extends Plugin {
 		// No key by default: set one in Settings > Hotkeys. Works while the cursor is in a search box.
 		this.addCommand({ id: "search-deeper", name: "Search deeper with AI", checkCallback: (checking) => this.searchDeeper(checking) });
 		this.addCommand({ id: "save-copied", name: "Save copied text as a clip", callback: () => void this.saveCopied() });
+		this.addCommand({ id: "gather", name: "Gather highlights for this note", callback: () => void gather(this) });
+		this.addCommand({ id: "go-to-person", name: "Go to a person, place or idea", callback: () => goToEntity(this) });
+		this.addCommand({
+			id: "open-original-here",
+			name: "Open the original of the clip at the cursor",
+			checkCallback: (checking) => {
+				const at = clipAtCursor(this);
+				if (!at || !this.originalFor(at.clip, at.place)) return false;
+				if (!checking) this.openOriginal(at.clip, at.place);
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "open-clip-here",
+			name: "Open the clip at the cursor where it was clipped",
+			checkCallback: (checking) => {
+				const at = clipAtCursor(this);
+				if (!at || at.place.path === this.app.workspace.getActiveFile()?.path) return false;
+				if (!checking) void this.openPlace(at.clip, at.place);
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "uses-here",
+			name: "Show where the clip at the cursor is used",
+			checkCallback: (checking) => {
+				const at = clipAtCursor(this);
+				if (!at?.clip.uses.length) return false;
+				if (!checking) new UsesModal(this, at.clip).open();
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "colour-here",
+			name: "Change the colour of the clip at the cursor",
+			checkCallback: (checking) => {
+				const at = clipAtCursor(this);
+				if (!at || at.place.path !== this.app.workspace.getActiveFile()?.path) return false;
+				if (!checking) recolour(this, at.clip, at.place);
+				return true;
+			},
+		});
+		this.addCommand({ id: "name-colours", name: "Name highlight colours", callback: () => nameColours(this) });
+		this.addCommand({
+			id: "make-clip-note",
+			name: "Make this Web Clipper note a clip",
+			checkCallback: (checking) => {
+				const f = this.app.workspace.getActiveFile();
+				if (!f || f.extension !== "md" || !isWebNote(this, f)) return false;
+				if (!checking) void makeClipNote(this, f);
+				return true;
+			},
+		});
+	}
+
+	/** "Yellow · Idea": a colour and your word for it. */
+	colourLabel(id: string): string {
+		return colourLabel(id, this.colours.words);
+	}
+
+	/** Gives a colour your word. An empty word takes yours away, so the app's word or the colour guide's shows. */
+	setColourWord(id: string, word: string) {
+		const next = { ...this.settings.colourNames };
+		const w = word.trim();
+		const app = this.colours.appWords()[id];
+		if (w && w !== app) next[id] = w;
+		else if (!w && app) next[id] = "";
+		else delete next[id];
+		this.settings.colourNames = next;
+		this.saveSoon();
+		this.colours.update();
+		this.settingTab.update();
 	}
 
 	// -----------------------------------------------------------------------
@@ -479,6 +575,14 @@ export default class ClipsPlugin extends Plugin {
 				);
 				const c = info.file ? this.store.clipAt(info.file.path, editor.getCursor().line) : null;
 				if (c) menu.addItem((i) => i.setSection("action").setTitle(c.uses.length ? `Show uses of this clip (${c.uses.length})` : "This clip is not used yet").setIcon("list").onClick(() => c.uses.length && new UsesModal(this, c).open()));
+				const at = c ? null : clipAtCursor(this);
+				const here = c ? { clip: c, place: c.places.find((p) => p.path === info.file?.path) ?? c.places[0] } : at;
+				if (here && this.originalFor(here.clip, here.place)) menu.addItem((i) => i.setSection("action").setTitle(here.place.where ? `Open the original at ${here.place.where}` : "Open the original").setIcon("external-link").onClick(() => this.openOriginal(here.clip, here.place)));
+				if (at) menu.addItem((i) => i.setSection("action").setTitle("Open where it was clipped").setIcon("file-search").onClick(() => void this.openPlace(at.clip, at.place)));
+				if (c) {
+					const p = c.places.find((x) => x.path === info.file?.path) ?? c.places[0];
+					menu.addItem((i) => i.setSection("action").setTitle(p.color ? `Colour: ${this.colourLabel(p.color)}…` : "Colour…").setIcon("palette").onClick(() => recolour(this, c, p)));
+				}
 			}),
 		);
 	}

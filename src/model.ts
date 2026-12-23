@@ -210,6 +210,10 @@ export const EMPTY_QUERY: Query = {
 /** What a query needs that is not in the clips: today's clips to bring back. */
 export interface QueryCtx {
 	today?: () => Set<string>;
+	/** The colour a search word names: your word for it ("idea"), its name or its job. */
+	colourOf?: (word: string) => string | null;
+	/** "Yellow · Idea": a colour with your word for it. */
+	colourName?: (id: string) => string;
 }
 /** Set by the plugin once; tests pass their own. */
 export const queryCtx: QueryCtx = {};
@@ -240,14 +244,17 @@ export function lastUsed(c: Clip): number {
 
 /**
  * Search words may hold filters: #tag, is:unused, is:used, is:starred, is:archived, is:noted, is:today, is:analysed,
- * color:red, type:book, about:lovelace (a person or idea an analysis links the clip to; - or _ for a space).
+ * color:red (or your word for a colour, color:idea), type:book, about:lovelace (a person or idea an analysis links the clip to; - or _ for a space),
+ * from:breach (a word of the source's name), since:7 (clipped in the last 7 days; 7d, 2w, 3m and 1y work too).
  */
-export function splitSearch(text: string): { words: string; tags: string[]; is: string[]; colors: string[]; kinds: string[]; about: string[] } {
+export function splitSearch(text: string): { words: string; tags: string[]; is: string[]; colors: string[]; kinds: string[]; about: string[]; from: string[]; since: number } {
 	const tags: string[] = [];
 	const is: string[] = [];
 	const colors: string[] = [];
 	const kinds: string[] = [];
 	const about: string[] = [];
+	const from: string[] = [];
+	let since = 0;
 	const words: string[] = [];
 	for (const t of text.split(/\s+/).filter(Boolean)) {
 		const low = t.toLowerCase();
@@ -256,9 +263,14 @@ export function splitSearch(text: string): { words: string; tags: string[]; is: 
 		else if ((low.startsWith("color:") || low.startsWith("colour:")) && low.includes(":", 0)) colors.push(low.split(":")[1]);
 		else if (low.startsWith("type:") && low.length > 5) kinds.push(low.slice(5));
 		else if (low.startsWith("about:") && low.length > 6) about.push(low.slice(6).replace(/[-_]+/g, " "));
+		else if (low.startsWith("from:") && low.length > 5) from.push(low.slice(5).replace(/[-_]+/g, " "));
+		else if (/^since:\d+[dwmy]?$/.test(low)) {
+			const n = parseInt(low.slice(6), 10);
+			since = n * ({ w: 7, m: 30, y: 365 } as Record<string, number>)[low.slice(-1)] || n;
+		}
 		else words.push(t);
 	}
-	return { words: words.join(" "), tags, is, colors, kinds, about };
+	return { words: words.join(" "), tags, is, colors, kinds, about, from, since };
 }
 
 /** True when one of the clip's people or ideas has a name (or a word of it) that starts with `word`. */
@@ -296,6 +308,8 @@ export function haystack(c: Clip): string {
 		c.places[0]?.where ?? "",
 		c.film?.year ? String(c.film.year) : "",
 		c.analysis ? c.analysis.about.map((e) => e.name).join(" ") + "\n" + c.analysis.take : "",
+		// Your word for its colour, so "idea" finds the clips you marked Idea.
+		c.places[0]?.color ? (queryCtx.colourName?.(c.places[0].color) ?? "") : "",
 	].join("\n");
 }
 
@@ -320,7 +334,7 @@ function matchesStateFilters(c: Clip, s: ClipState | undefined, q: Query, is: st
 export function runQuery(clips: Clip[], state: Record<string, ClipState>, q: Query, now = Date.now(), ctx: QueryCtx = queryCtx): Hit[] {
 	const s = splitSearch(q.text);
 	const kinds = new Set<string>([...q.kinds, ...s.kinds]);
-	const colors = new Set<string>([...q.colors, ...s.colors]);
+	const colors = new Set<string>([...q.colors, ...s.colors.map((w) => ctx.colourOf?.(w) ?? w)]);
 	const tags = [...q.tags, ...s.tags].map((t) => t.toLowerCase());
 	const sources = new Set(q.sources);
 	const about = q.about ?? [];
@@ -331,6 +345,8 @@ export function runQuery(clips: Clip[], state: Record<string, ClipState>, q: Que
 		if (today && !today.has(c.id)) continue;
 		if (about.length && !about.every((p) => c.analysis?.about.some((e) => e.path === p))) continue;
 		if (s.about.length && !s.about.every((w) => aboutMatches(c, w))) continue;
+		if (s.from.length && !s.from.every((w) => c.source.toLowerCase().includes(w) || c.author.toLowerCase().includes(w))) continue;
+		if (s.since && c.clipped < now - s.since * 86400000) continue;
 		if (kinds.size && !kinds.has(c.kind)) continue;
 		if (colors.size && !c.places.some((p) => colors.has(p.color))) continue;
 		if (tags.length) {
@@ -431,7 +447,7 @@ export function groupHits(hits: Hit[], by: GroupKey, kindName: (k: Kind) => stri
 			}
 			case "color": {
 				const col = c.places[0]?.color || "";
-				add(col || "~", col ? col[0].toUpperCase() + col.slice(1) : "No colour", h);
+				add(col || "~", col ? (queryCtx.colourName?.(col) ?? col[0].toUpperCase() + col.slice(1)) : "No colour", h);
 				break;
 			}
 			case "use":

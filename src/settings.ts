@@ -101,6 +101,9 @@ export interface Settings {
 	/** j, k, gg, G and other Vim letters move and act on clips in the side bar and the library. */
 	vimKeys: boolean;
 
+	/** Your own word for each highlight colour, like { yellow: "Idea" }. Wins over the Obsi apps' colour key notes. */
+	colourNames: Record<string, string>;
+
 	query: Query;
 	/** The side bar's own filters, sort and groups. */
 	panelQuery: Query;
@@ -138,6 +141,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	hideIds: true,
 	panelOnStart: false,
 	vimKeys: true,
+	colourNames: {},
 	query: EMPTY_QUERY,
 	panelQuery: { ...EMPTY_QUERY, sort: "fit", group: "source" },
 	showWhatsNew: true,
@@ -278,6 +282,13 @@ function stateFrom(raw: unknown): ClipState | null {
 	return Object.keys(st).length ? st : null;
 }
 
+/** Colour words: a map of short strings, with anything else dropped. */
+function wordsFrom(raw: unknown): Record<string, string> {
+	const out: Record<string, string> = {};
+	if (isObj(raw)) for (const [k, v] of Object.entries(raw)) if (typeof v === "string" && /^[a-z]+$/.test(k)) out[k] = v.slice(0, 24);
+	return out;
+}
+
 /** A map of string lists (AI memo), with anything else dropped. */
 function listsFrom(raw: unknown): Record<string, string[]> {
 	const out: Record<string, string[]> = {};
@@ -306,6 +317,7 @@ export function mergeData(raw: unknown): PluginData {
 			ways: Array.isArray(s.ways) ? waysFrom(s.ways) : waysFromOld(base),
 			defaultWay: typeof s.defaultWay === "string" ? s.defaultWay : ({ quote: "callout", embed: "embed", plain: "plain" } as const)[base.insertFormat] ?? "callout",
 			linkText: base.linkText.trim() ? base.linkText : DEFAULT_LINK_TEXT,
+			colourNames: wordsFrom(s.colourNames),
 		},
 		clips,
 		seenVersion: typeof d.seenVersion === "string" ? d.seenVersion : "",

@@ -14,6 +14,7 @@ export const VIM_KEYS: [string, string][] = [
 	["y  c", "Copy, the default way"],
 	["o", "Open where it came from"],
 	["s", "Star or unstar"],
+	["p", "Change its colour"],
 	["u", "Where it is used"],
 	["r", "Related clips: the same people, ideas or tags"],
 	["Space  za", "Show all of the clip"],

@@ -2,7 +2,26 @@
 
 ## 1.3.0 (not released yet)
 
-**Clips reads the Obsi apps' analyses, and ties your clips together by who and what they are about.**
+**Clips reads the Obsi apps' analyses, ties your clips together by who and what they are about, and treats your Web Clipper highlights like the apps' own.**
+
+From the web
+- **Web Clipper highlights are clips like ObsiRead's.** In any note with the page's address in `source:`, each `==highlight==` is a clip, even one word, with a link that opens the page at its words. A highlight that runs through bold is one clip. `<mark>` highlights count, with their colour. The heading it is under is its place.
+- Web Clipper's own list of highlights reads as web clips, not as a book.
+- **Make this Web Clipper note a clip**: a command, and in the note's right-click menu. It puts the note in the Obsi apps' shape, every highlight under Highlights with its colour and link. Stars and uses stay. Undo is in the notice.
+- **A new Web Clipper template** writes in the Obsi shape from the start. Settings → Web Clipper template copies it.
+
+Colours
+- **Your words for colours.** Name a colour in an Obsi app (Idea for Yellow) and Clips shows the word beside the clip's dot, in Filter and in Group by colour. Name them in Clips too: Settings → Highlight colours, or the command **Name highlight colours**.
+- `color:idea` finds them. `color:` takes a colour's name and its job in the colour guide too (`color:peril`).
+- **Change a clip's colour**: `p` on a clip, **Colour…** in its menu or the note's right-click menu. It writes the circle the apps write. Undo is in the notice.
+
+Writing with clips
+- **Gather highlights for this note**: the clips that fit your note, grouped by source, person or idea, tag or colour. Put in makes an outline at the cursor, each clip cited the default way.
+- **Go to a person, place or idea**: search them all. Enter opens the note, Ctrl+Enter shows their clips.
+- On a clip you put in your note (a quote, an embed or a link), the right-click menu and new commands open its original, open it where it was clipped, and show where else it is used.
+- Quote and Quote callout end with a ↗ link to the original when the clip has no time or page: the web page at the words, the video at the second. A new field for your own ways: `{{original}}`.
+- An ObsiTube time in a quote links to YouTube at that second, so it opens on a computer too.
+- Search takes `from:` (a word of the source or author) and `since:7` (the last 7 days; `2w`, `3m` and `1y` work too), in the library, the side bar and Put a clip in. Your word for a colour is searched like the clip's words.
 
 Analyses
 - When ObsiTube, ObsiRead or ObsiLearn analyses something with AI, each of its clips shows what the analysis makes of it, and the people and ideas it links to. Click a name to open its note.
@@ -24,7 +43,7 @@ From the apps
 
 Lighter
 - Starts faster: Clips reads only the notes that changed since last time.
-- `main.js` is smaller: 282 KB, was 342 KB.
+- `main.js` is smaller: 293 KB with all of the above, was 342 KB. What's new keeps the last versions; the rest is on GitHub.
 
 
 ## 1.2.1 (22 Dec 2026)

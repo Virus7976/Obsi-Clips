@@ -6,7 +6,11 @@
 // - Obsi Bible:            ### Mark 4:3 · BSB · Yellow  > text  > [Open in Obsi Bible](obsibible://…)  then a note
 // - Readest:               > [!readest-highlight|yellow] [Page 3](link)  with > [!readest-note] after, or a nested > > [!note]
 // - Readest (older):       - text   *page 15*   **Note:** …        under a Highlights heading
-// - Any note:              > [!quote] callouts, and ==marked text== inside a paragraph
+// - Any note:              > [!quote] callouts, and ==marked text== (or <mark>text</mark>) inside a paragraph
+// - Web Clipper:           a note with source: https://… in its frontmatter. Its ==marks== (the highlights Web Clipper
+//                          writes into the page) are clips of any length, a mark split by bold or italics is one clip,
+//                          each gets a link that opens the page at its words, and the heading it is under as its place.
+//                          Its > ==quotes== (Clips' Obsi-style template) read like an Obsi app's, with your note after.
 // - ObsiTube movie quote:  > 🟡 text  then  > — 1:23:45 (older notes), or the [1:23:45](<obsitube://movie/…>) time line
 // - Obsi notes (obsi_id, or type obsitube-… / obsiread-… / obsilearn-… in the frontmatter): a note with no
 //                          highlighted words, - [2:05](link) note #tags, or in ObsiRead - note #tags
@@ -15,9 +19,11 @@
 // versions) or a **Context:** line, then **Linked:** and a ^hl- id. It goes in `context`, never in `note`.
 
 import { analysisRole } from "./analysis";
+import { colourOfMarkTag } from "./colours";
+import { textFragmentLink } from "./links";
 import { wordCount } from "./text";
 
-export type ClipFormat = "obsi" | "obsiread" | "bible" | "readest" | "readest-old" | "quote" | "mark" | "obsi-note";
+export type ClipFormat = "obsi" | "obsiread" | "bible" | "readest" | "readest-old" | "quote" | "mark" | "obsi-note" | "web";
 
 export interface ParsedClip {
 	text: string;
@@ -68,7 +74,7 @@ const NOTE_ITEM = /^- \[([^\]\n]{0,20}\d[^\]\n]{0,20})\]\((?:<([^>\n]+)>|([^)\s]
 // A line that is only pictures: ![](pic.jpg) or ![[pic.jpg]], one or more.
 const EMBED_ONLY = /^\s*(?:!\[[^\]\n]*\]\([^)\n]*\)\s*|!\[\[[^\]\n]+\]\]\s*)+$/;
 /** The shapes an app writes: kept whatever their length. */
-const APP_FORMATS = new Set<ClipFormat>(["obsi", "obsiread", "bible", "readest", "obsi-note"]);
+const APP_FORMATS = new Set<ClipFormat>(["obsi", "obsiread", "bible", "readest", "obsi-note", "web"]);
 const BIBLE_LINE = /^\[Open in Obsi Bible\]\(([^)\s]+)\)((?:\s+#[\p{L}\p{N}_/-]+)*)\s*$/iu;
 // ObsiRead's link back: [↗](link), or [Chapter 7 ↗](link) on a book quote, which names where it is.
 const ARROW_LINK = /\s*\[(?:([^\]\n]*?)\s+)?↗\]\(([^)\s]*)\)/;
@@ -161,13 +167,19 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 	// A web page saved with a link back (Web Clipper writes source: https://…): its marked quotes are highlights,
 	// and the paragraph after one is your note on it, as in the Obsi apps.
 	let webPage = false;
+	/** The page's address, for links that open it at a clip's words. */
+	let pageUrl = "";
 	// A note an Obsi app wrote (obsi_id, or type obsitube-… / obsiread-… / obsilearn-…), and whether ObsiRead wrote it.
 	let obsiNote = false;
 	let obsiRead = false;
 	if (lines[0]?.trim() === "---") {
 		i = 1;
 		while (i < lines.length && lines[i].trim() !== "---") {
-			if (/^(source|url):\s*["']?https?:\/\//i.test(lines[i])) webPage = true;
+			const src = /^(?:source|url):\s*["']?(https?:\/\/[^\s"']+)/i.exec(lines[i]);
+			if (src) {
+				webPage = true;
+				pageUrl = pageUrl || src[1];
+			}
 			const t = /^type:\s*["']?(obsitube|obsiread|obsilearn)-/i.exec(lines[i]);
 			if (t || /^obsi_id:\s*\S/i.test(lines[i])) obsiNote = true;
 			if (t?.[1].toLowerCase() === "obsiread" || /^app:\s*["']?obsiread\b/i.test(lines[i])) obsiRead = true;
@@ -177,6 +189,7 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			// No closing ---: the first line was a rule, not frontmatter.
 			i = 0;
 			webPage = obsiNote = obsiRead = false;
+			pageUrl = "";
 		} else {
 			// An analysis an Obsi app wrote with AI quotes the source: those quotes are not your clips.
 			if (analysisRole(lines.slice(1, i).join("\n"))) return [];
@@ -206,18 +219,51 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 	// In an Obsi note, a list item after a blank line is the next note with no highlighted words, not more of this note.
 	const nextNoteItem = (l: string, afterBlank: boolean) => afterBlank && !inVocab && ((obsiNote && NOTE_ITEM.test(l)) || (obsiRead && /^- \S/.test(l) && !/^- \*\*/.test(l)));
 
+	// The heading a loose mark is under: in a saved web page it is the mark's place, like a chapter.
+	let heading = "";
 	const marksIn = (from: number, to: number) => {
 		for (let n = from; n <= to; n++) {
 			const raw = lines[n].replace(/^(>\s?)+/, "");
-			const found = withoutCode(raw).match(/==[^=\n]+==/g);
-			if (!found) continue;
+			const plainLine = withoutCode(raw);
+			if (!plainLine.includes("==") && !/<mark\b/i.test(plainLine)) continue;
+			type Found = { start: number; end: number; text: string; color: string };
+			const found: Found[] = [];
+			const re = /==(?:[^=\n]|=(?!=))+?==|<mark\b([^>]*)>([^<\n]+)<\/mark>/gi;
+			for (let m = re.exec(plainLine); m; m = re.exec(plainLine)) {
+				const html = m[2] !== undefined;
+				const text = html ? m[2] : m[0];
+				const color = (html ? colourOfMarkTag(m[1] ?? "") : "") || colorOf(text);
+				const prev = found[found.length - 1];
+				// Web Clipper splits a highlight that runs through bold or italics: ==a== **==b==** is one clip.
+				const gap = prev ? plainLine.slice(prev.end, m.index) : "";
+				if (prev && webPage && gap.length <= 6 && /^[\s*_~]*$/.test(gap) && /[*_~]/.test(gap)) {
+					prev.end = m.index + m[0].length;
+					prev.text = raw.slice(prev.start, prev.end).replace(/<\/?mark\b[^>]*>/gi, "");
+					prev.color = prev.color || color;
+				} else found.push({ start: m.index, end: m.index + m[0].length, text, color });
+			}
+			if (!found.length) continue;
 			// A block id belongs to the whole paragraph: it sits at the end of its last line, or on a line after it.
 			let last = n;
 			const quoted = /^>/.test(lines[n]);
 			while (last + 1 < lines.length && (quoted ? /^>\s?\S/.test(lines[last + 1]) && !/^>\s?\[!/.test(lines[last + 1]) : !startsBlock(lines[last + 1]))) last++;
 			const after = lines[last + 1] ?? "";
 			const tb = { id: takeBlockId(lines[last].replace(/^(>\s?)+/, "")).id || OWN_ID.exec(after)?.[1] || (!after.trim() ? OWN_ID.exec(lines[last + 2] ?? "")?.[1] ?? "" : "") };
-			for (const m of found) push({ text: m, color: colorOf(m), where: "", link: "", note: "", context: "", tags: [], line: n, endLine: n, blockId: tb.id, format: "mark" });
+			for (const f of found) {
+				push({
+					text: f.text,
+					color: f.color,
+					where: webPage ? heading : "",
+					link: webPage && pageUrl ? textFragmentLink(pageUrl, cleanText(f.text)) : "",
+					note: "",
+					context: "",
+					tags: [],
+					line: n,
+					endLine: n,
+					blockId: tb.id,
+					format: webPage ? "web" : "mark",
+				});
+			}
 		}
 	};
 
@@ -239,6 +285,7 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 		const head = /^(#{1,6})\s+(.*)$/.exec(line);
 		if (head) {
 			inHighlights = /highlight/i.test(head[2]);
+			heading = inHighlights ? "" : cleanText(head[2]).replace(/\s*\^[\w-]+$/, "").slice(0, 60);
 			inVocab = /vocab/i.test(head[2]);
 			// Obsi Bible: "### Mark 4:3 · BSB · Yellow"
 			const parts = head[2].split(" · ");
@@ -338,7 +385,7 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			// A plain quote with no marks, no colour and no link back is the author's quote, not a highlight.
 			if (format === "quote" && !callout && !plainQuotes && !/==|🟡|🔴|🟢|🔵|🟣|🟠/u.test(text) && !ARROW_LINK.test(text) && !blockId) continue;
 			// A plain quote with only some words marked: the marked words are the clips, as in a paragraph.
-			if (format === "quote" && !callout && marks && /==/.test(text) && !ARROW_LINK.test(text) && /[\p{L}\p{N}]{2,}/u.test(withoutCode(text).replace(/==[^=\n]+==/g, " ").replace(/\^[\w-]+\s*$/, ""))) {
+			if (format === "quote" && !callout && marks && /==/.test(text) && !ARROW_LINK.test(text) && /[\p{L}\p{N}]{2,}/u.test(withoutCode(text).replace(/==(?:[^=\n]|=(?!=))+?==/g, " ").replace(/\^[\w-]+\s*$/, ""))) {
 				marksIn(start, end);
 				continue;
 			}
@@ -350,6 +397,11 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 				text = text.replace(ARROW_LINK, "");
 			}
 			if (!color) color = colorOf(text);
+			// A marked quote in a saved web page is a highlight, as an Obsi app writes it (Clips' Web Clipper template).
+			if (webPage && format === "quote" && !callout && /==/.test(text)) {
+				format = "web";
+				if (!link && pageUrl) link = textFragmentLink(pageUrl, cleanText(takeTags(takeBlockId(text).rest).rest));
+			}
 			if (bible && format === "bible") {
 				where = bible.where;
 				color = color || bible.color;
@@ -364,7 +416,7 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			// Obsi apps write the person's note as the paragraph(s) after the quote, then the tags.
 			let note = noteLines.join("\n");
 			const context: string[] = [];
-			if (format === "obsi" || format === "obsiread" || format === "bible" || (webPage && format === "quote" && !callout && /==/.test(kept.join("\n")))) {
+			if (format === "obsi" || format === "obsiread" || format === "bible" || format === "web") {
 				// Older versions put the context right under the quote, before the note.
 				const early = contextAt(lines, i);
 				if (early) {
@@ -509,7 +561,9 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 				i++;
 			}
 			const tb = takeBlockId(textLines.join("\n"));
-			push({ text: tb.rest, color: "", where, link: "", note, context: "", tags: [], line: start, endLine: i - 1, blockId: tb.id || ownId, format: "readest-old" });
+			// Web Clipper's own {{highlights}} list in a saved page: a highlight of the page, with a link to its words.
+			const web = webPage && !where;
+			push({ text: tb.rest, color: colorOf(tb.rest), where, link: web && pageUrl ? textFragmentLink(pageUrl, cleanText(tb.rest)) : "", note, context: "", tags: [], line: start, endLine: i - 1, blockId: tb.id || ownId, format: web ? "web" : "readest-old" });
 			continue;
 		}
 

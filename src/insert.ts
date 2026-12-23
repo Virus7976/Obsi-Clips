@@ -1,6 +1,7 @@
 // Putting a clip into a note: the text to insert, block ids, and which note gets it.
 import { MarkdownView, Notice, TFile, type App, type Editor, type WorkspaceLeaf } from "obsidian";
 import type { Clip, Place } from "./model";
+import { webLink } from "./links";
 import type { Settings } from "./settings";
 import { parseClips } from "./parse";
 import { normalize } from "./text";
@@ -79,10 +80,12 @@ function fillWay(app: App, c: Clip, way: Way, fromPath: string, s: Settings, p: 
 		source: c.source,
 		author: c.author,
 		where: p.where,
-		wherelink: p.where && isUrl ? `[${linkLabel(p.where)}](${url.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/ /g, "%20")})` : p.where,
+		wherelink: p.where && isUrl ? `[${linkLabel(p.where)}](${(webLink(url) ?? url).replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/ /g, "%20")})` : p.where,
 		page: pageOf(p.where),
 		time: timeOf(p.where),
 		url,
+		// A ↗ to the original, a web page at the words or a video at the second: the citation's way back.
+		original: isUrl && /^(https?|obsi\w*):/i.test(url) ? `[↗](${(webLink(url) ?? url).replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/ /g, "%20")})` : "",
 		note: p.note,
 		tags: c.tags.map((t) => "#" + t).join(" "),
 		date: today(),
@@ -168,7 +171,7 @@ export async function ensureBlockId(app: App, p: Place, text = ""): Promise<stri
 		end = Math.min(Math.max(end, start), lines.length - 1);
 		// The block goes on to its last line: the rest of a quote, a paragraph, or a list item.
 		if (/^>/.test(lines[start])) while (end + 1 < lines.length && /^>/.test(lines[end + 1])) end++;
-		else if (format === "mark") while (end + 1 < lines.length && !startsBlock(lines[end + 1])) end++;
+		else if (format === "mark" || format === "web") while (end + 1 < lines.length && !startsBlock(lines[end + 1])) end++;
 		else if (format === "readest-old") while (end + 1 < lines.length && /^\s{2,}\S/.test(lines[end + 1])) end++;
 		const line = lines[end];
 		const has = /\s\^([A-Za-z0-9-]+)\s*$/.exec(line);

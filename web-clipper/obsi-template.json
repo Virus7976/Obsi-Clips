@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "0.1.0",
+  "name": "Clips (Obsi style)",
+  "behavior": "create",
+  "noteContentFormat": "{% if highlights %}## Highlights\n\n{% for item in highlights %}> ==🟡{{item.text|replace:\"/\\s*\\n+\\s*/g\":\" \"|trim}}==\n\n{% if item.notes %}{{item.notes|join:\" \"|replace:\"/\\s*\\n+\\s*/g\":\" \"|trim}}\n\n{% endif %}{% endfor %}{% elseif selection %}## Highlights\n\n> ==🟡{{selection|replace:\"/\\s*\\n+\\s*/g\":\" \"|trim}}==\n{% else %}{{content}}\n{% endif %}",
+  "properties": [
+    {
+      "name": "title",
+      "value": "{{title}}",
+      "type": "text"
+    },
+    {
+      "name": "source",
+      "value": "{{url}}",
+      "type": "text"
+    },
+    {
+      "name": "author",
+      "value": "{{author}}",
+      "type": "text"
+    },
+    {
+      "name": "site",
+      "value": "{{site}}",
+      "type": "text"
+    },
+    {
+      "name": "published",
+      "value": "{{published|date:\"YYYY-MM-DD\"}}",
+      "type": "date"
+    },
+    {
+      "name": "created",
+      "value": "{{date|date:\"YYYY-MM-DD\"}}",
+      "type": "date"
+    },
+    {
+      "name": "highlights",
+      "value": "{{highlights|length}}",
+      "type": "number"
+    },
+    {
+      "name": "tags",
+      "value": "clippings",
+      "type": "multitext"
+    }
+  ],
+  "triggers": [],
+  "noteNameFormat": "{{title|safe_name}}",
+  "path": "Obsi/Web"
+}
