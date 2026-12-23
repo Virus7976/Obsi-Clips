@@ -538,8 +538,10 @@ export class LibraryView extends ItemView {
 		const m = new Menu();
 		m.addItem((i) => i.setTitle(this.selecting ? "Stop selecting" : "Select clips").setIcon("check-square").onClick(() => this.toggleSelect()));
 		m.addItem((i) => i.setTitle("Tidy clips").setIcon("wand").onClick(() => this.plugin.openTidy()));
+		m.addItem((i) => i.setTitle("Clips for today").setIcon("sunrise").onClick(() => this.setQuery({ text: "is:today" })));
+		m.addItem((i) => i.setTitle("Save copied text as a clip").setIcon("clipboard-paste").onClick(() => void this.plugin.saveCopied()));
 		m.addSeparator();
-		m.addItem((i) => i.setTitle("Count uses again").setIcon("refresh-cw").onClick(() => void this.plugin.store.rebuild()));
+		m.addItem((i) => i.setTitle("Count uses again").setIcon("refresh-cw").onClick(() => void this.plugin.store.rebuild(true)));
 		m.addItem((i) => i.setTitle("Settings").setIcon("settings").onClick(() => this.plugin.openSettings()));
 		m.showAtMouseEvent(e);
 	}

@@ -48,3 +48,31 @@ export function linkToOpen(url: string, mobile: boolean, inApp: boolean): string
 	if (!mobile || !inApp || isObsiLink(url)) return url;
 	return obsiTubeLink(url) ?? url;
 }
+
+/**
+ * On a computer an Obsi app's own link opens nothing. A YouTube video at a second opens on YouTube at that second.
+ * Null for an Obsi link with no web page (a film, an ObsiRead article). Any other link is given back as it is.
+ */
+export function webLink(url: string): string | null {
+	const u = url.trim();
+	const m = /^obsitube:\/\/watch\?(.*)$/i.exec(u);
+	if (m) {
+		const p = new URLSearchParams(m[1]);
+		const v = p.get("v") ?? "";
+		if (!/^[A-Za-z0-9_-]{6,20}$/.test(v)) return null;
+		const t = parseInt(p.get("t") ?? "", 10);
+		return "https://www.youtube.com/watch?v=" + v + (t > 0 ? "&t=" + t + "s" : "");
+	}
+	return isObsiLink(u) ? null : u;
+}
+
+/**
+ * The link "Open the original" opens. On a phone, as linkToOpen says. On a computer an Obsi link becomes a web page:
+ * its YouTube video, else the first web link of `fallbacks` (the note's source, the film on IMDb). Null: nothing to open.
+ */
+export function originalToOpen(url: string, mobile: boolean, inApp: boolean, fallbacks: string[] = []): string | null {
+	if (mobile) return url ? linkToOpen(url, true, inApp) : (fallbacks.find((f) => /^https?:\/\//i.test(f)) ?? null);
+	const web = url ? webLink(url) : null;
+	if (web) return web;
+	return fallbacks.find((f) => /^https?:\/\//i.test(f)) ?? null;
+}

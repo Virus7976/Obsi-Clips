@@ -252,7 +252,7 @@ export class ClipsSettingTab extends PluginSettingTab {
 								items: [
 									toggle("Pasted text counts", "A note that holds the clip's words counts as a use, not only embeds and links. 8 words in a row is enough for a long clip. A clip's own note never counts.", "countQuotes"),
 									toggle("Show uses in clip notes", "\"Used 3×\" after each used clip in your clip notes.", "badges"),
-									{ name: "Count uses again", desc: "Read every note again now.", action: () => void store.rebuild().then(() => new Notice("Uses counted")) },
+									{ name: "Count uses again", desc: "Read every note again now.", action: () => void store.rebuild(true).then(() => new Notice("Uses counted")) },
 								],
 							},
 							{

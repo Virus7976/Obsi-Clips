@@ -56,7 +56,7 @@ All buttons on a phone are big enough to tap. Card buttons are always visible, n
 
 ## Commands
 
-Four commands, so they are easy to put on keys. Set keys in **Settings → Hotkeys**: search for "Clips".
+Five commands, so they are easy to put on keys. None has a key at first. Set keys in **Settings → Hotkeys**: search for "Clips".
 
 | Command | What it does |
 |---|---|
@@ -64,6 +64,7 @@ Four commands, so they are easy to put on keys. Set keys in **Settings → Hotke
 | **Open library** | Opens the library, or goes to it, with the cursor in its search. |
 | **Search in side bar** | Opens the side bar with the cursor in its search, even while you write in a note. Escape clears the search, and Escape again goes back to your note. The side bar tab that was there before comes back when you put a clip in. |
 | **Search deeper with AI** | With AI set up, AI looks deeper for what is in the search box of the library or side bar, and the list moves to what it finds. It has no key of its own: give it one here. |
+| **Save copied text as a clip** | Saves the text you copied as a clip in `Obsi/Clips/Inbox.md`. When the copied text ends with a web address, as a copy from a browser often does, the clip links to it. Text that is a clip already is not saved twice. |
 
 Everything else is in the library's **⋯** menu, the right-click menu in a note, and Settings.
 
@@ -158,11 +159,11 @@ Every clip in one place. It looks like a Bases cards view: the clips fill the pa
 
 ![The library as cards](docs/media/library-cards.png)
 
-- **Search** with words, `#tag`, `is:unused`, `is:used`, `is:starred`, `is:archived`, `is:noted`, `color:green` or `type:book`.
+- **Search** with words, `#tag`, `is:unused`, `is:used`, `is:starred`, `is:archived`, `is:noted`, `is:today`, `is:analysed`, `about:lovelace`, `color:green` or `type:book`.
 - **Sort** by best match, date clipped, times used, last used, source, length, colour or shuffle.
 - **Reverse** any sort with the arrow button next to it.
-- **Filter** by type, colour, used or not, starred or archived, has your note, date clipped, tags and sources. It is one menu, like Obsidian's own. Each filter shows as a chip you can remove.
-- **Group** by source, type, tag, month clipped, colour or used or not. Tap a group to fold it.
+- **Filter** by type, colour, used or not, starred or archived, has your note, date clipped, tags, people and ideas, and sources. It is one menu, like Obsidian's own. Each filter shows as a chip you can remove.
+- **Group** by source, type, tag, person or idea, month clipped, colour or used or not. Tap a group to fold it.
 - **Select** many clips to star, tag, copy or archive them together.
 - The numbers at the top are buttons: **9 used** shows the used clips, **3 this week** shows the new ones.
 
@@ -184,6 +185,7 @@ Use Clips without the mouse, in the side bar and the library. On by default. Tur
 | `o` | Open where it came from |
 | `s` | Star or unstar |
 | `u` | Where it is used |
+| `r` | Related clips: the same people, ideas or tags, from any app |
 | `Space` `za` | Show all of the clip |
 | `m` | The clip's menu |
 | `n` | Show more |
@@ -206,6 +208,29 @@ nmap <Space>c :clips<CR>
 ![A search](docs/media/library-search.png)
 
 ![Grouped by type](docs/media/grouped.png)
+
+### With the Obsi apps
+
+Clips reads what ObsiTube, ObsiRead and ObsiLearn write, and shows it where it helps. Each part shows only when there is something to show.
+
+**Analyses.** When an app analyses a video, article or book with AI, it writes an analysis, a map, and a note for each person, place, work and idea in it. Clips reads them:
+
+- In **Clips for this note**, each clip of an analysed note shows what the analysis makes of it, and the people and ideas it links to. A line under the title opens the analysis, its map, and its people and ideas, most linked first.
+- Open the analysis or the map, and the side bar shows the clips it is about.
+- Open the note of a person or an idea, and the side bar shows **Clips about** them, from every app.
+- When a note you write links to a person or an idea, their clips come first under **About** and the name.
+- Click a name on a clip to open its note. Right-click it for **Only clips about this**.
+- The analysis, map and people notes quote the source. They are never read as your clips.
+
+**Related clips.** Press `r` on a clip, or pick **Related clips** in its menu. It lists clips that share people, ideas or tags with it. A person in few clips counts more than one in many, and a clip from another source counts more, since it ties two things you read together. No AI is asked.
+
+**Clips for today.** A few clips you have not used for a while, the same all day. They show in the side bar when no note is open, or when nothing fits the note. Find them with `is:today`, or **Clips for today** in the library's **⋯** menu and the side bar's Filter. A clip with an analysis that links people many of your clips share comes up more often, and so does a starred clip or one with your note. A clip used or put in during the last 30 days does not come up.
+
+**Opening the original on a computer.** An ObsiTube link opens nothing on a computer, so a YouTube clip opens on YouTube at the same second. A film clip opens the film on IMDb. An ObsiRead clip opens the page it came from. On a phone, the app's own link opens the app, as before.
+
+**Films and shows.** A film clip shows its year, and a show its season and episode, from the film's note.
+
+**.obsi files.** Drop a `.obsi` file from an Obsi app into your vault, and a notice offers **Make a clip note**. The note goes next to the file, in the shape the apps write, so every highlight is a clip at once, with its time, link, note, tags and context. Right-click a `.obsi` file for the same.
 
 ### Tidy
 
@@ -353,7 +378,8 @@ While Obsidian may use the phone's model, the Obsi app shows a small notificatio
 - Star, archive and tags you add in the plugin are kept in the plugin's own data. Tags in your notes stay in your notes.
 - **Any language.** Clips reads clips in any script: accents, Cyrillic, Greek, Arabic, Chinese, Japanese and more. Search finds them in their own letters.
 - **Sync.** Star, archive and tags sync with the plugin's `data.json`. If another device changes them, Clips takes the new copy at once. If `data.json` is ever broken, Clips keeps a copy as `data.json.bak` and starts fresh.
-- **Git.** If your vault is a git repository, you can leave these out of it: `.obsidian/plugins/clips/cache.json` (the count, made again from your notes) and the folder `.obsidian/plugins/clips/meaning/` (the meaning model, about 4 MB, got again on each device).
+- **Git.** If your vault is a git repository, you can leave these out of it: `.obsidian/plugins/clips/cache.json` (the count) and `.obsidian/plugins/clips/index.json` (the clips each note held), both made again from your notes, and the folder `.obsidian/plugins/clips/meaning/` (the meaning model, about 4 MB, got again on each device).
+- **Quick to start.** Clips keeps what each note held. When Obsidian starts, it reads only the notes that changed since. **Count uses again** reads every note.
 - **Edits keep your marks.** Change a few words of a clip and its star, tags and archive stay with it.
 - **Search deeper** reads at most 2,000 clips, the ones most likely to fit first.
 

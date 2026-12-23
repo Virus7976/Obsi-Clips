@@ -5,7 +5,10 @@ import { badgeExtension, badgePostProcessor, redrawBadges } from "./badges";
 import { appendTo, originalLink, Target, wayById, wayString, wayText, wayTextNow } from "./insert";
 import { LIBRARY_VIEW, LibraryView } from "./library";
 import { ClipSuggest, SetupModal, TidyModal } from "./modals";
-import { type Clip, type Place, type Query } from "./model";
+import { queryCtx, type Clip, type Place, type Query } from "./model";
+import { AnalysisIndex } from "./analysisIndex";
+import { dailyPicks, dayKey } from "./review";
+import { noteName, obsiNote, readObsi } from "./obsiFile";
 import { PANEL_VIEW, PanelView } from "./panel";
 import { Relater } from "./relate";
 import { mergeData, PHONE_SECRET, type PluginData, type Settings } from "./settings";
@@ -15,8 +18,8 @@ import { AiSetupModal, finishPhoneLink } from "./aiSetup";
 import type { AiTarget } from "./ai";
 import { ClipStore } from "./store";
 import { MeaningIndex } from "./meaning";
-import { keywords, normalize, plural } from "./text";
-import { linkToOpen } from "./links";
+import { hashId, keywords, normalize, plural } from "./text";
+import { linkToOpen, originalToOpen } from "./links";
 import { NotePicker, UsesModal } from "./ui";
 
 export default class ClipsPlugin extends Plugin {
@@ -24,6 +27,7 @@ export default class ClipsPlugin extends Plugin {
 	store!: ClipStore;
 	ai!: Ai;
 	meaning!: MeaningIndex;
+	analysis!: AnalysisIndex;
 	target!: Target;
 	private saveTimer = 0;
 	/** data.json has changes not yet written. */
@@ -41,8 +45,10 @@ export default class ClipsPlugin extends Plugin {
 		this.target = new Target(this.app);
 		this.ai = new Ai(this.app, () => this.data, () => this.saveSoon());
 		const dir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/clips`;
-		this.store = new ClipStore({ app: this.app, data: this.data, saveSoon: () => this.saveSoon(), dir });
+		this.analysis = new AnalysisIndex(this.app, () => this.store.clips);
+		this.store = new ClipStore({ app: this.app, data: this.data, saveSoon: () => this.saveSoon(), dir, onMerged: (clips) => this.analysis.join(clips) });
 		this.meaning = new MeaningIndex(this.app, dir, () => this.settings.index, () => this.store.clips);
+		queryCtx.today = () => new Set(this.todayClips().map((c) => c.id));
 
 		this.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, this));
 		this.registerView(PANEL_VIEW, (leaf) => new PanelView(leaf, this));
@@ -66,18 +72,43 @@ export default class ClipsPlugin extends Plugin {
 		this.target.onBack = () => void this.backUnder(this.under);
 		this.registerEvent(this.app.vault.on("modify", (f) => f instanceof TFile && f.extension === "md" && this.store.noteChanged(f.path)));
 		this.registerEvent(this.app.vault.on("create", (f) => f instanceof TFile && f.extension === "md" && this.store.noteChanged(f.path)));
-		this.registerEvent(this.app.vault.on("delete", (f) => f instanceof TFile && this.store.noteDeleted(f.path)));
+		this.registerEvent(this.app.vault.on("delete", (f) => {
+			if (!(f instanceof TFile)) return;
+			this.store.noteDeleted(f.path);
+			this.analysis.noteGone(f.path);
+		}));
 		this.registerEvent(this.app.vault.on("rename", (f, old) => {
-			if (f instanceof TFile) this.store.noteRenamed(f.path, old);
-			else if (f instanceof TFolder) this.folderRenamed(f.path, old);
+			if (f instanceof TFile) {
+				this.store.noteRenamed(f.path, old);
+				this.analysis.noteGone(old);
+				this.analysis.noteChanged(f);
+			} else if (f instanceof TFolder) this.folderRenamed(f.path, old);
 		}));
 		this.registerEvent(this.app.metadataCache.on("resolved", () => {
 			this.store.metaReady();
 			this.store.usesSoon();
+			// Analyses are found by their type, so the first full read of the notes' details finds them all.
+			if (!this.analysisFound && this.store.ready) {
+				this.analysisFound = true;
+				void this.analysis.build();
+			}
 		}));
 		// A clip note's details (title, author, tags) can change without its clips changing.
-		this.registerEvent(this.app.metadataCache.on("changed", (f) => this.store.isSource(f.path) && this.store.noteChanged(f.path)));
+		this.registerEvent(this.app.metadataCache.on("changed", (f) => {
+			if (this.store.isSource(f.path)) this.store.noteChanged(f.path);
+			this.analysis.noteChanged(f);
+		}));
 		this.registerEvent(this.store.on("change", () => redrawBadges(this)));
+		// An analysis came or changed: its clips get their take, and every list draws again.
+		this.registerEvent(this.analysis.on("change", () => {
+			this.analysis.join(this.store.clips);
+			this.today = null;
+			this.store.trigger("change");
+		}));
+		this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
+			if (!(file instanceof TFile) || file.extension !== "obsi") return;
+			menu.addItem((i) => i.setTitle("Make a clip note").setIcon("quote").onClick(() => void this.importObsi(file)));
+		}));
 		this.registerEvent(this.meaning.on("state", () => {
 			this.settingTab.update();
 			this.redrawMeaning();
@@ -91,6 +122,7 @@ export default class ClipsPlugin extends Plugin {
 		this.unloaded = true;
 		this.store.stop();
 		this.meaning.stop();
+		this.analysis.stop();
 		window.clearTimeout(this.saveTimer);
 		// Only write what changed here: an untouched copy must not undo what another device synced.
 		if (this.unsaved) void this.saveData(this.data);
@@ -167,6 +199,13 @@ export default class ClipsPlugin extends Plugin {
 		if (fresh) new SetupModal(this).open();
 		if (!this.store.needsFolders) await this.store.rebuild();
 		this.afterBuild(fresh);
+		// Built again once Obsidian has read every note's details (the resolved event), in case some were missing now.
+		void this.analysis.build();
+		// A .obsi file dropped into the vault: offer to make its clip note. Only from now on: Obsidian sends a
+		// create for every file while it opens the vault.
+		this.registerEvent(this.app.vault.on("create", (f) => {
+			if (f instanceof TFile && f.extension === "obsi") void this.offerObsi(f);
+		}));
 		void this.meaning.start();
 		if (this.settings.panelOnStart) void this.openPanel(false);
 		this.whatsNewAfterUpdate(fresh);
@@ -265,7 +304,7 @@ export default class ClipsPlugin extends Plugin {
 	// Commands and menus
 	// -----------------------------------------------------------------------
 
-	// Four commands, each one complete. Everything else is in the library's menu, the editor's
+	// Five commands, each one complete. Everything else is in the library's menu, the editor's
 	// right-click menu and Settings, so the command list stays short.
 	private addCommands() {
 		this.addCommand({ id: "put-clip", name: "Put a clip in", callback: () => this.openPicker() });
@@ -273,6 +312,132 @@ export default class ClipsPlugin extends Plugin {
 		this.addCommand({ id: "open-panel", name: "Search in side bar", callback: () => void this.searchPanel() });
 		// No key by default: set one in Settings > Hotkeys. Works while the cursor is in a search box.
 		this.addCommand({ id: "search-deeper", name: "Search deeper with AI", checkCallback: (checking) => this.searchDeeper(checking) });
+		this.addCommand({ id: "save-copied", name: "Save copied text as a clip", callback: () => void this.saveCopied() });
+	}
+
+	// -----------------------------------------------------------------------
+	// Today's clips, analyses, .obsi files and copied text
+	// -----------------------------------------------------------------------
+
+	/** The analyses were read after Obsidian had every note's details. */
+	private analysisFound = false;
+	private today: { key: string; of: Clip[]; list: Clip[] } | null = null;
+
+	/** A few clips you have not used for a while, the same all day. Clips with an analysis that links much come up more. */
+	todayClips(): Clip[] {
+		const key = dayKey();
+		const clips = this.store.clips;
+		if (this.today?.key === key && this.today.of === clips) return this.today.list;
+		const list = dailyPicks(clips, (id) => this.store.state(id), (p) => this.analysis.hub(p), 3);
+		this.today = { key, of: clips, list };
+		return list;
+	}
+
+	/** Opens a note, in its open tab or a new one. */
+	async openNote(path: string, newTab = false) {
+		const f = this.app.vault.getFileByPath(path);
+		if (!f) return void new Notice("That note is not in the vault any more.");
+		const leaf = newTab ? this.app.workspace.getLeaf("tab") : this.leafFor(f);
+		await leaf.openFile(f, { active: true });
+	}
+
+	/** The clip note of a .obsi file already in the vault, found by the item's id. */
+	private noteForObsi(id: string): TFile | null {
+		for (const f of this.app.vault.getMarkdownFiles()) {
+			const v = this.app.metadataCache.getFileCache(f)?.frontmatter?.obsi_id as unknown;
+			if ((typeof v === "string" || typeof v === "number") && String(v) === id) return f;
+		}
+		return null;
+	}
+
+	/** A .obsi file came into the vault: a notice offers to make its clip note, unless there is one. */
+	private async offerObsi(f: TFile) {
+		const item = await readObsi(await this.app.vault.readBinary(f)).catch(() => null);
+		if (!item || this.noteForObsi(item.id)) return;
+		const n = new Notice(`${item.title || f.basename} has ${plural(item.highlights?.length ?? 0, "highlight")}. `, 12000);
+		const make = n.messageEl.createEl("a", { text: "Make a clip note", href: "#" });
+		make.addEventListener("click", (e) => {
+			e.preventDefault();
+			n.hide();
+			void this.importObsi(f);
+		});
+	}
+
+	/** Makes a clip note from a .obsi file, next to it, in the shape the Obsi apps write. Opens it when it is there. */
+	async importObsi(f: TFile) {
+		let item;
+		try {
+			item = await readObsi(await this.app.vault.readBinary(f));
+		} catch {
+			item = null;
+		}
+		if (!item) return void new Notice("This is not a .obsi file Clips can read.");
+		const have = this.noteForObsi(item.id);
+		if (have) {
+			new Notice("This item has a note already. It opens now.");
+			return void this.openNote(have.path);
+		}
+		const folder = f.parent?.path && f.parent.path !== "/" ? f.parent.path + "/" : "";
+		let path = `${folder}${noteName(item)}.md`;
+		for (let n = 2; this.app.vault.getAbstractFileByPath(path); n++) path = `${folder}${noteName(item)} ${n}.md`;
+		try {
+			await this.app.vault.create(path, obsiNote(item, dayKey()));
+		} catch (e) {
+			return void new Notice("Could not make the note: " + errorText(e));
+		}
+		this.makeSource(path);
+		new Notice(`Made ${path.split("/").pop()} with ${plural(item.highlights?.length ?? 0, "highlight")}`);
+		await this.openNote(path);
+	}
+
+	/** With clip folders set, a note Clips wrote outside them gets its folder added, so its clips count. */
+	private makeSource(path: string) {
+		if (this.store.isSource(path) || this.settings.scope !== "folders") return;
+		const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "/";
+		this.settings.folders = [...this.settings.folders, dir];
+		this.saveSoon();
+		this.settingTab.update();
+		new Notice(`${dir} is now one of your clip folders.`);
+	}
+
+	/** Where copied text goes: one note of clips, next to the Obsi apps' notes. */
+	static readonly INBOX = "Obsi/Clips/Inbox.md";
+
+	/**
+	 * Saves the text you copied as a clip, in Obsi/Clips/Inbox.md, with a link back when the copied text has one
+	 * (a browser copy often ends with the page's address). Copied text that is a clip already is not saved twice.
+	 */
+	async saveCopied() {
+		let raw = "";
+		try {
+			raw = await activeWindow.navigator.clipboard.readText();
+		} catch {
+			// Read below as nothing.
+		}
+		const url = /(?:^|\s)(https?:\/\/[^\s<>"']+)\s*$/.exec(raw.trim())?.[1] ?? "";
+		const text = (url ? raw.trim().slice(0, raw.trim().length - url.length) : raw).replace(/\s+/g, " ").replace(/==/g, "").trim();
+		if (!text) return void new Notice("Copy some text first, then save it as a clip.");
+		const id = hashId(normalize(text));
+		const known = this.store.byId.get(id);
+		if (known) {
+			new Notice("That is a clip already.");
+			return this.openLibrary({ text: likeWords(known.text) }, true);
+		}
+		const block = `> ==${text}==${url ? ` [↗](${url})` : ""}\n\n^hl-${id}\n`;
+		const path = ClipsPlugin.INBOX;
+		try {
+			const f = this.app.vault.getFileByPath(path);
+			if (f) await this.app.vault.process(f, (b) => b.replace(/\s*$/, "\n\n") + block);
+			else {
+				const dir = path.slice(0, path.lastIndexOf("/"));
+				if (!this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+				await this.app.vault.create(path, `---\ntype: clips-inbox\ntitle: Copied clips\ntags:\n  - clips\n---\n\n${block}`);
+			}
+		} catch (e) {
+			return void new Notice("Could not save the clip: " + errorText(e));
+		}
+		this.makeSource(path);
+		new Notice("Saved as a clip" + (url ? ", with its link" : ""));
 	}
 
 	/** The open library or side bar searches deeper with AI: the one in use first. */
@@ -639,9 +804,15 @@ export default class ClipsPlugin extends Plugin {
 		return recent && recent.view instanceof MarkdownView ? ws.getLeaf("tab") : ws.getLeaf(false);
 	}
 
+	/** The link to a clip's original on this device, or null when there is nothing to open here. */
+	originalFor(c: Clip, p: Place = c.places[0]): string | null {
+		const fallbacks = [c.url, c.film?.imdb ? `https://www.imdb.com/title/${c.film.imdb}/` : ""];
+		return originalToOpen(originalLink(p, c), Platform.isMobile, this.settings.openInApp, fallbacks);
+	}
+
 	openOriginal(c: Clip, p: Place = c.places[0]) {
-		const url = originalLink(p, c);
-		if (url) this.openUrl(url);
+		const url = this.originalFor(c, p);
+		if (url) window.open(url, "_blank");
 	}
 
 	/** Opens a clip's original. On a phone, an Obsi app's link (and, with the setting on, a YouTube video) opens in the app. */
@@ -784,6 +955,11 @@ class WhatsNewView extends ItemView {
 			});
 		}
 	}
+}
+
+/** The first few words of a clip, for a search that finds it. */
+function likeWords(text: string): string {
+	return text.split(/\s+/).slice(0, 6).join(" ");
 }
 
 /** The text of an error, for a notice. */

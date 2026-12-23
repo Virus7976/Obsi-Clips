@@ -1,7 +1,7 @@
 // The clip index: reads clips out of the clip folders and counts where each one is used.
 import { Events, TFile, type App, type CachedMetadata } from "obsidian";
 import { QuoteMatcher } from "./match";
-import { kindOf, type Clip, type ClipState, type Kind, type Place, type Use, type UseHow } from "./model";
+import { kindOf, type Clip, type ClipState, type FilmMeta, type Kind, type Place, type Use, type UseHow } from "./model";
 import { isWrittenOver, parseClips, type ParsedClip } from "./parse";
 import type { PluginData } from "./settings";
 import { hashId, keywords, legacyNormalize, normalize } from "./text";
@@ -13,14 +13,28 @@ export interface Host {
 	saveSoon(): void;
 	/** The plugin's own folder, for the use cache. */
 	dir: string;
+	/** Called after every read of the clips, before anything is drawn: the analyses join them here. */
+	onMerged?: (clips: Clip[]) => void;
 }
 
 interface FileClips {
 	mtime: number;
 	parsed: ParsedClip[];
 	writtenOver: boolean;
-	meta: { title: string; author: string; url: string; clipped: number; tags: string[]; kind: Kind };
+	meta: { title: string; author: string; url: string; clipped: number; tags: string[]; kind: Kind; film?: FilmMeta };
 }
+
+/**
+ * What each note held the last time it was read, so a start reads only the notes that changed. Notes with no clips
+ * are kept too (as an empty list): in a whole vault most notes have none, and those are the reads it saves.
+ * Bump PARSE_VERSION when parse.ts reads a note differently.
+ */
+interface ReadCache {
+	v: number;
+	opts: string;
+	files: Record<string, [number, number, 0 | 1, ParsedClip[]]>;
+}
+const PARSE_VERSION = 2;
 
 interface UseCache {
 	v: number;
@@ -58,6 +72,8 @@ export class ClipStore extends Events {
 	/** Notes read before Obsidian had their details (title, author): read again once it has. */
 	private metaMissing = new Set<string>();
 	private stopped = false;
+	private readCache: ReadCache | null = null;
+	private readCacheTimer = 0;
 
 	constructor(private host: Host) {
 		super();
@@ -114,8 +130,8 @@ export class ClipStore extends Events {
 		return this.settings.ignoreFolders.some((d) => d && (path === d || path.startsWith(d.replace(/\/$/, "") + "/")));
 	}
 
-	/** Reads every clip note again and counts uses. */
-	async rebuild(): Promise<void> {
+	/** Reads every clip note again and counts uses. Notes not changed since the last read come from the cache, unless `fresh`. */
+	async rebuild(fresh = false): Promise<void> {
 		if (this.stopped) return;
 		const gen = ++this.generation;
 		this.scanning = true;
@@ -125,8 +141,18 @@ export class ClipStore extends Events {
 		const files = new Map<string, FileClips>();
 		this.metaMissing.clear();
 		const notes = this.app.vault.getMarkdownFiles().filter((f) => this.isSource(f.path));
+		const old = fresh ? null : await this.loadReadCache();
+		if (gen !== this.generation) return;
+		// Only the notes read now are kept, so deleted notes leave the cache.
+		this.readCache = { v: PARSE_VERSION, opts: this.readOpts(), files: {} };
 		let n = 0;
 		for (const f of notes) {
+			const hit = old?.files[f.path];
+			if (hit && hit[0] === f.stat.mtime && hit[1] === f.stat.size) {
+				this.readCache.files[f.path] = hit;
+				this.keep(f, hit[3], !!hit[2], files);
+				continue;
+			}
 			await this.readFile(f, files);
 			if (gen !== this.generation) return;
 			if (++n % 40 === 0) {
@@ -134,6 +160,7 @@ export class ClipStore extends Events {
 				if (gen !== this.generation) return;
 			}
 		}
+		this.saveReadCacheSoon(n ? 500 : 5000);
 		this.files = files;
 		this.building = false;
 		this.merge();
@@ -156,6 +183,53 @@ export class ClipStore extends Events {
 		window.clearTimeout(this.timer);
 		window.clearTimeout(this.useTimer);
 		window.clearTimeout(this.scanTimer);
+		// What was read is worth keeping for the next start.
+		if (this.readCacheTimer) {
+			window.clearTimeout(this.readCacheTimer);
+			void this.saveReadCache();
+		}
+	}
+
+	/** The settings that change what is read from a note: a cache made with others is not used. */
+	private readOpts(): string {
+		const s = this.settings;
+		return JSON.stringify([PARSE_VERSION, s.marks, s.minWords, s.plainQuotes]);
+	}
+
+	private readCachePath(): string {
+		return this.host.dir + "/index.json";
+	}
+
+	private async loadReadCache(): Promise<ReadCache | null> {
+		try {
+			const c = JSON.parse(await this.app.vault.adapter.read(this.readCachePath())) as ReadCache;
+			return c && c.v === PARSE_VERSION && c.opts === this.readOpts() && c.files && typeof c.files === "object" ? c : null;
+		} catch {
+			return null;
+		}
+	}
+
+	private saveReadCacheSoon(ms = 4000): void {
+		window.clearTimeout(this.readCacheTimer);
+		this.readCacheTimer = window.setTimeout(() => void this.saveReadCache(), ms);
+	}
+
+	private async saveReadCache(): Promise<void> {
+		this.readCacheTimer = 0;
+		if (!this.readCache) return;
+		try {
+			await this.app.vault.adapter.write(this.readCachePath(), JSON.stringify(this.readCache));
+		} catch {
+			// The cache only saves time. Without it the next start reads the notes again.
+		}
+	}
+
+	private keep(f: TFile, parsed: ParsedClip[], writtenOver: boolean, into: Map<string, FileClips>): void {
+		if (!parsed.length) {
+			into.delete(f.path);
+			return;
+		}
+		into.set(f.path, { mtime: f.stat.mtime, parsed, writtenOver, meta: this.metaOf(f, parsed) });
 	}
 
 	private async readFile(f: TFile, into = this.files): Promise<void> {
@@ -165,14 +239,16 @@ export class ClipStore extends Events {
 		} catch {
 			// Deleted or moved while it was being read.
 			into.delete(f.path);
+			if (this.readCache) delete this.readCache.files[f.path];
 			return;
 		}
 		const parsed = parseClips(body, { marks: this.settings.marks, minWords: this.settings.minWords, plainQuotes: this.settings.plainQuotes });
-		if (!parsed.length) {
-			into.delete(f.path);
-			return;
+		const writtenOver = isWrittenOver(body);
+		if (this.readCache) {
+			this.readCache.files[f.path] = [f.stat.mtime, f.stat.size, writtenOver ? 1 : 0, parsed];
+			if (!this.building) this.saveReadCacheSoon();
 		}
-		into.set(f.path, { mtime: f.stat.mtime, parsed, writtenOver: isWrittenOver(body), meta: this.metaOf(f, parsed) });
+		this.keep(f, parsed, writtenOver, into);
 	}
 
 	private metaOf(f: TFile, parsed: ParsedClip[]): FileClips["meta"] {
@@ -196,6 +272,10 @@ export class ClipStore extends Events {
 			}
 		}
 		if (!clipped) clipped = f.stat.ctime;
+		const num = (v: unknown) => {
+			const x = typeof v === "number" ? v : typeof v === "string" ? parseFloat(v) : NaN;
+			return Number.isFinite(x) && x > 0 ? x : undefined;
+		};
 		const tags = new Set<string>();
 		const fmTags = fm.tags;
 		const list = Array.isArray(fmTags) ? fmTags : typeof fmTags === "string" ? fmTags.split(/[,\s]+/) : [];
@@ -208,7 +288,13 @@ export class ClipStore extends Events {
 			const s = unlink(str(t));
 			if (s && s.split(/\s+/).length <= 2) tags.add(s.toLowerCase().replace(/\s+/g, "-"));
 		}
-		return { title, author, url, clipped, tags: [...tags], kind: kindOf(f.path, fm, url, parsed) };
+		const kind = kindOf(f.path, fm, url, parsed);
+		let film: FilmMeta | undefined;
+		if (kind === "film" || kind === "show") {
+			const imdb = str(fm.imdb_id ?? fm.imdb).trim();
+			film = { year: num(fm.year), season: num(fm.season), episode: num(fm.episode), rating: num(fm.rating), imdb: /^tt\d+$/.test(imdb) ? imdb : undefined };
+		}
+		return { title, author, url, clipped, tags: [...tags], kind, film };
 	}
 
 	/** Joins clips with the same words into one clip with several places. */
@@ -223,11 +309,12 @@ export class ClipStore extends Events {
 				const place: Place = { path, line: p.line, endLine: p.endLine, blockId: p.blockId, format: p.format, where: p.where, link: p.link, color: p.color, note: p.note, context: p.context, tags: p.tags, writtenOver: fc.writtenOver };
 				let c = byId.get(id);
 				if (!c) {
-					c = { id, text: p.text, norm, places: [], kind: fc.meta.kind, source: fc.meta.title, author: fc.meta.author, url: fc.meta.url, clipped: fc.meta.clipped, tags: [], words: [], uses: [] };
+					c = { id, text: p.text, norm, places: [], kind: fc.meta.kind, source: fc.meta.title, author: fc.meta.author, url: fc.meta.url, clipped: fc.meta.clipped, tags: [], words: [], uses: [], film: fc.meta.film };
 					byId.set(id, c);
 				} else if (fc.meta.clipped < c.clipped) {
 					// The oldest place is the main one.
 					c.kind = fc.meta.kind;
+					c.film = fc.meta.film;
 					c.source = fc.meta.title;
 					c.author = fc.meta.author;
 					c.url = fc.meta.url;
@@ -278,6 +365,7 @@ export class ClipStore extends Events {
 		this.byId = byId;
 		this.byPath = byPath;
 		this.clips = [...byId.values()];
+		this.host.onMerged?.(this.clips);
 		const sig = hashId(this.clips.map((c) => c.id).sort().join(","));
 		if (sig !== this.sig) {
 			this.sig = sig;
@@ -494,6 +582,10 @@ export class ClipStore extends Events {
 
 	noteDeleted(path: string): void {
 		if (this.stopped) return;
+		if (this.readCache?.files[path]) {
+			delete this.readCache.files[path];
+			this.saveReadCacheSoon();
+		}
 		this.pending.delete(path);
 		if (this.files.delete(path)) this.dirty = true;
 		this.quoteHits.delete(path);
@@ -504,6 +596,7 @@ export class ClipStore extends Events {
 	noteRenamed(path: string, oldPath: string): void {
 		if (this.stopped) return;
 		if (this.files.delete(oldPath)) this.dirty = true;
+		if (this.readCache) delete this.readCache.files[oldPath];
 		this.pending.delete(oldPath);
 		this.quoteHits.delete(oldPath);
 		this.metaMissing.delete(oldPath);

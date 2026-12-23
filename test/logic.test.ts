@@ -90,7 +90,7 @@ test("runQuery: search tokens, filters, archived hidden, sort and reverse", () =
 	assert.deepEqual(ids({ sort: "length" }), ["b", "a"]);
 	assert.deepEqual(ids({ since: "7", sort: "clipped", reverse: true }), ["a", "b"]);
 	const s = splitSearch("#jung is:unused color:red type:book shadow self");
-	assert.deepEqual(s, { words: "shadow self", tags: ["jung"], is: ["unused"], colors: ["red"], kinds: ["book"] });
+	assert.deepEqual(s, { words: "shadow self", tags: ["jung"], is: ["unused"], colors: ["red"], kinds: ["book"], about: [] });
 });
 
 test("groupHits by tag puts a clip under each tag and untagged last", () => {

@@ -1,5 +1,32 @@
 # What's new
 
+## 1.3.0 (not released yet)
+
+**Clips reads the Obsi apps' analyses, and ties your clips together by who and what they are about.**
+
+Analyses
+- When ObsiTube, ObsiRead or ObsiLearn analyses something with AI, each of its clips shows what the analysis makes of it, and the people and ideas it links to. Click a name to open its note.
+- A line in the side bar opens the analysis, its map, and its people and ideas.
+- Open the note of a person or an idea: the side bar shows every clip about them, from every app.
+- A note you write that links to a person or an idea gets their clips first.
+- Filter and group the library by person or idea, or search `about:name`. `is:analysed` shows the clips with a take.
+- The analysis, its map and the people notes quote the source. They are no longer read as clips.
+
+Ties between clips
+- **Related clips**: `r` on a clip, or its menu. Clips that share people, ideas or tags, best first, other sources first. No AI.
+- **Clips for today**: a few clips you have not used for a while, the same all day, in the side bar when no note is open. Search `is:today`.
+
+From the apps
+- On a computer, a YouTube clip from ObsiTube opens on YouTube at the same second, a film on IMDb, and an ObsiRead clip its page.
+- Film clips show their year, and episodes their season and episode.
+- A `.obsi` file dropped into the vault becomes a clip note with one click.
+- New command: **Save copied text as a clip**. It goes to `Obsi/Clips/Inbox.md`, with its link when the copy has one.
+
+Lighter
+- Starts faster: Clips reads only the notes that changed since last time.
+- `main.js` is smaller: 282 KB, was 342 KB.
+
+
 ## 1.2.1 (22 Dec 2026)
 
 **The list stays where you were.**

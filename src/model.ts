@@ -1,4 +1,5 @@
 // The shapes of clips and the rules for sorting, filtering and picking them. No Obsidian parts.
+import type { EntityKind } from "./analysis";
 import type { ClipFormat, ParsedClip } from "./parse";
 import { fuzzyMatch, hashId, type Range } from "./text";
 
@@ -78,6 +79,33 @@ export interface Use {
 	since: number;
 }
 
+/** What a film or show note says about it (ObsiTube, Reel). */
+export interface FilmMeta {
+	year?: number;
+	season?: number;
+	episode?: number;
+	rating?: number;
+	imdb?: string;
+}
+
+/** A person, place, work, organisation or idea an analysis links to. `path` is its note. */
+export interface Entity {
+	path: string;
+	name: string;
+	kind: EntityKind;
+}
+
+/** What an Obsi app's analysis says about one clip. */
+export interface ClipAnalysis {
+	/** What AI makes of the clip. "" when the analysis has none for it. */
+	take: string;
+	/** Who and what the take links to. */
+	about: Entity[];
+	/** The analysis note and its map. */
+	note: string;
+	map: string;
+}
+
 export interface Clip {
 	id: string;
 	text: string;
@@ -94,6 +122,10 @@ export interface Clip {
 	tags: string[];
 	words: string[];
 	uses: Use[];
+	/** From the film's note, for films and shows. */
+	film?: FilmMeta;
+	/** From an analysis of its source, when there is one. */
+	analysis?: ClipAnalysis;
 }
 
 /** What the plugin remembers about a clip. Short keys: this sits in data.json for every clip. */
@@ -121,12 +153,13 @@ export const SORTS: { id: SortKey; name: string; desc: string }[] = [
 	{ id: "shuffle", name: "Shuffle", desc: "A new mix each time" },
 ];
 
-export type GroupKey = "none" | "source" | "kind" | "tag" | "month" | "color" | "use";
+export type GroupKey = "none" | "source" | "kind" | "tag" | "about" | "month" | "color" | "use";
 export const GROUPS: { id: GroupKey; name: string }[] = [
 	{ id: "none", name: "No groups" },
 	{ id: "source", name: "Source" },
 	{ id: "kind", name: "Type" },
 	{ id: "tag", name: "Tag" },
+	{ id: "about", name: "Person or idea" },
 	{ id: "month", name: "Month clipped" },
 	{ id: "color", name: "Colour" },
 	{ id: "use", name: "Used or not" },
@@ -151,6 +184,8 @@ export interface Query {
 	tags: string[];
 	/** Source note paths. */
 	sources: string[];
+	/** Notes of people, places and ideas (all must match). */
+	about: string[];
 	/** Changes on each Shuffle. */
 	seed: number;
 }
@@ -168,12 +203,20 @@ export const EMPTY_QUERY: Query = {
 	since: "any",
 	tags: [],
 	sources: [],
+	about: [],
 	seed: 1,
 };
 
+/** What a query needs that is not in the clips: today's clips to bring back. */
+export interface QueryCtx {
+	today?: () => Set<string>;
+}
+/** Set by the plugin once; tests pass their own. */
+export const queryCtx: QueryCtx = {};
+
 /** Every filter off. Search, sort and groups stay. */
 export function clearFilters(): Partial<Query> {
-	return { kinds: [], colors: [], use: "any", saved: "any", noted: "any", since: "any", tags: [], sources: [] };
+	return { kinds: [], colors: [], use: "any", saved: "any", noted: "any", since: "any", tags: [], sources: [], about: [] };
 }
 
 /** How many filters are on, not counting search, sort and groups. */
@@ -186,7 +229,8 @@ export function filterCount(q: Query): number {
 		(q.noted !== "any" ? 1 : 0) +
 		(q.since !== "any" ? 1 : 0) +
 		(q.tags.length ? 1 : 0) +
-		(q.sources.length ? 1 : 0)
+		(q.sources.length ? 1 : 0) +
+		(q.about?.length ? 1 : 0)
 	);
 }
 
@@ -194,12 +238,16 @@ export function lastUsed(c: Clip): number {
 	return c.uses.reduce((m, u) => Math.max(m, u.since), 0);
 }
 
-/** Search words may hold filters: #tag, is:unused, is:used, is:starred, is:archived, is:noted, color:red, type:book. */
-export function splitSearch(text: string): { words: string; tags: string[]; is: string[]; colors: string[]; kinds: string[] } {
+/**
+ * Search words may hold filters: #tag, is:unused, is:used, is:starred, is:archived, is:noted, is:today, is:analysed,
+ * color:red, type:book, about:lovelace (a person or idea an analysis links the clip to; - or _ for a space).
+ */
+export function splitSearch(text: string): { words: string; tags: string[]; is: string[]; colors: string[]; kinds: string[]; about: string[] } {
 	const tags: string[] = [];
 	const is: string[] = [];
 	const colors: string[] = [];
 	const kinds: string[] = [];
+	const about: string[] = [];
 	const words: string[] = [];
 	for (const t of text.split(/\s+/).filter(Boolean)) {
 		const low = t.toLowerCase();
@@ -207,9 +255,19 @@ export function splitSearch(text: string): { words: string; tags: string[]; is: 
 		else if (low.startsWith("is:") && low.length > 3) is.push(low.slice(3));
 		else if ((low.startsWith("color:") || low.startsWith("colour:")) && low.includes(":", 0)) colors.push(low.split(":")[1]);
 		else if (low.startsWith("type:") && low.length > 5) kinds.push(low.slice(5));
+		else if (low.startsWith("about:") && low.length > 6) about.push(low.slice(6).replace(/[-_]+/g, " "));
 		else words.push(t);
 	}
-	return { words: words.join(" "), tags, is, colors, kinds };
+	return { words: words.join(" "), tags, is, colors, kinds, about };
+}
+
+/** True when one of the clip's people or ideas has a name (or a word of it) that starts with `word`. */
+function aboutMatches(c: Clip, word: string): boolean {
+	const w = word.trim();
+	return !!c.analysis?.about.some((e) => {
+		const n = e.name.toLowerCase();
+		return n.startsWith(w) || n.split(/\s+/).some((x) => x.startsWith(w));
+	});
 }
 
 /** Only the filters typed in the search (#tag, is:unused), without its words. */
@@ -228,7 +286,17 @@ export interface Hit {
 
 /** The clip's searchable text: the clip itself first (its ranges are used to mark matches), then the rest. */
 export function haystack(c: Clip): string {
-	return [c.text, c.places[0]?.note ?? "", c.places[0]?.context ?? "", c.source, c.author, c.tags.map((t) => "#" + t).join(" "), c.places[0]?.where ?? ""].join("\n");
+	return [
+		c.text,
+		c.places[0]?.note ?? "",
+		c.places[0]?.context ?? "",
+		c.source,
+		c.author,
+		c.tags.map((t) => "#" + t).join(" "),
+		c.places[0]?.where ?? "",
+		c.film?.year ? String(c.film.year) : "",
+		c.analysis ? c.analysis.about.map((e) => e.name).join(" ") + "\n" + c.analysis.take : "",
+	].join("\n");
 }
 
 function matchesStateFilters(c: Clip, s: ClipState | undefined, q: Query, is: string[], now: number): boolean {
@@ -244,19 +312,25 @@ function matchesStateFilters(c: Clip, s: ClipState | undefined, q: Query, is: st
 	if ((q.noted === "yes" || is.includes("noted")) && !hasNote) return false;
 	if (q.noted === "no" && hasNote) return false;
 	if (q.since !== "any" && c.clipped < now - Number(q.since) * 86400000) return false;
+	if (is.includes("analysed") && !c.analysis?.take) return false;
 	return true;
 }
 
 /** Applies search, filters and sort. Archived clips show only when asked for. */
-export function runQuery(clips: Clip[], state: Record<string, ClipState>, q: Query, now = Date.now()): Hit[] {
+export function runQuery(clips: Clip[], state: Record<string, ClipState>, q: Query, now = Date.now(), ctx: QueryCtx = queryCtx): Hit[] {
 	const s = splitSearch(q.text);
 	const kinds = new Set<string>([...q.kinds, ...s.kinds]);
 	const colors = new Set<string>([...q.colors, ...s.colors]);
 	const tags = [...q.tags, ...s.tags].map((t) => t.toLowerCase());
 	const sources = new Set(q.sources);
+	const about = q.about ?? [];
+	const today = s.is.includes("today") ? (ctx.today?.() ?? new Set<string>()) : null;
 	const out: Hit[] = [];
 	for (const c of clips) {
 		if (!matchesStateFilters(c, state[c.id], q, s.is, now)) continue;
+		if (today && !today.has(c.id)) continue;
+		if (about.length && !about.every((p) => c.analysis?.about.some((e) => e.path === p))) continue;
+		if (s.about.length && !s.about.every((w) => aboutMatches(c, w))) continue;
 		if (kinds.size && !kinds.has(c.kind)) continue;
 		if (colors.size && !c.places.some((p) => colors.has(p.color))) continue;
 		if (tags.length) {
@@ -345,6 +419,10 @@ export function groupHits(hits: Hit[], by: GroupKey, kindName: (k: Kind) => stri
 				if (!c.tags.length) add("~", "No tags", h);
 				for (const t of c.tags) add(t.toLowerCase(), "#" + t, h);
 				break;
+			case "about":
+				if (!c.analysis?.about.length) add("~", "No analysis", h);
+				for (const e of c.analysis?.about ?? []) add(e.path, e.name, h);
+				break;
 			case "month": {
 				const d = new Date(c.clipped);
 				const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -364,7 +442,7 @@ export function groupHits(hits: Hit[], by: GroupKey, kindName: (k: Kind) => stri
 	}
 	const groups = [...map.values()];
 	if (by === "month") groups.sort((a, b) => b.key.localeCompare(a.key));
-	else if (by === "tag") groups.sort((a, b) => (a.key === "~" ? 1 : b.key === "~" ? -1 : b.hits.length - a.hits.length || a.label.localeCompare(b.label)));
+	else if (by === "tag" || by === "about") groups.sort((a, b) => (a.key === "~" ? 1 : b.key === "~" ? -1 : b.hits.length - a.hits.length || a.label.localeCompare(b.label)));
 	else if (by === "color") groups.sort((a, b) => (COLORS.indexOf(a.key) + 99) % 99 - (COLORS.indexOf(b.key) + 99) % 99);
 	else if (by === "use") groups.sort((a) => (a.key === "unused" ? -1 : 1));
 	else groups.sort((a, b) => a.label.localeCompare(b.label));

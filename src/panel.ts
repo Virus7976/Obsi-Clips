@@ -4,6 +4,8 @@ import type ClipsPlugin from "./main";
 import { blend, Relater } from "./relate";
 import { GET_MB } from "./meaning";
 import { aiFind, clipCard, kindName, type CardOptions } from "./ui";
+import { ENTITY_KINDS } from "./analysis";
+import type { AnalysisInfo } from "./analysisIndex";
 import { clearFilters, filterCount, groupHits, runQuery, searchFilters, sourcesFor, splitSearch, type Clip, type Hit, type Query, type SortKey } from "./model";
 import { filterChips, filterMenu, groupMenu, sortMenu } from "./queryUi";
 import { plural } from "./text";
@@ -204,7 +206,49 @@ export class PanelView extends ItemView {
 			);
 		item("For this note", !this.browsing(), "fit");
 		item("All clips", this.browsing() && !filterCount(this.q) && !this.searchEl.value.trim(), "clipped");
+		m.addItem((i) =>
+			i
+				.setTitle("Clips for today")
+				.setChecked(/\bis:today\b/.test(this.searchEl.value))
+				.onClick(() => {
+					this.searchEl.value = "is:today";
+					Object.assign(this.q, clearFilters());
+					this.changed();
+				}),
+		);
 		m.addSeparator();
+	}
+
+	/**
+	 * The line under the title of a note with an analysis: the analysis, its map, and the people and ideas in it.
+	 * Each opens its note; the people and ideas open from a menu, most linked first.
+	 */
+	private analysisRow(head: HTMLElement, info: AnalysisInfo) {
+		const row = head.createDiv({ cls: "oc-analysis-row" });
+		const btn = (text: string, icon: string, path: string, title = "") => {
+			const b = row.createEl("button", { cls: "oc-link-btn oc-analysis-btn", attr: { type: "button", title } });
+			setIcon(b.createSpan({ cls: "oc-analysis-icon" }), icon);
+			b.createSpan({ text });
+			b.addEventListener("click", (e) => void this.plugin.openNote(path, e.ctrlKey || e.metaKey));
+			return b;
+		};
+		if (info.path !== this.file?.path) btn("Analysis", "network", info.path, info.summary);
+		if (info.map && info.map !== this.file?.path) btn("Map", "map", info.map);
+		if (info.item !== this.file?.path) btn("Note", "file-text", info.item);
+		const ents = info.entities;
+		if (!ents.length) return;
+		const people = row.createEl("button", { cls: "oc-link-btn oc-analysis-btn", text: plural(ents.length, "person or idea", "people and ideas"), attr: { type: "button" } });
+		people.addEventListener("click", (e) => {
+			const m = new Menu();
+			const hub = (p: string) => this.plugin.analysis.hub(p);
+			for (const k of ENTITY_KINDS) {
+				const list = ents.filter((x) => x.kind === k.id).sort((a, b) => hub(b.path) - hub(a.path) || a.name.localeCompare(b.name));
+				if (!list.length) continue;
+				m.addItem((i) => i.setTitle(k.head).setIsLabel(true));
+				for (const x of list.slice(0, 12)) m.addItem((i) => i.setTitle(hub(x.path) ? `${x.name} (${hub(x.path)})` : x.name).onClick(() => void this.plugin.openNote(x.path)));
+			}
+			m.showAtMouseEvent(e);
+		});
 	}
 
 	/** Shows only the clips of one book, film or video. */
@@ -375,28 +419,42 @@ export class PanelView extends ItemView {
 		}
 
 		if (!f) {
-			this.empty("Open a note", "Clips that fit the note you are writing show here.", "", () => undefined);
+			if (!this.today(body)) this.empty("Open a note", "Clips that fit the note you are writing show here.", "", () => undefined);
 			return;
 		}
 
 		head.removeClass("search-results-info");
-		// A clip note: its clips, with how often each is used.
-		const own = store.byPath.get(f.path);
+		// A clip note: its clips, with how often each is used. Its analysis, or its map, shows the same clips.
+		const info = this.plugin.analysis.forNote(f.path);
+		const item = info?.item ?? f.path;
+		const own = store.byPath.get(item);
 		if (own?.length) {
-			head.createDiv({ cls: "oc-panel-title", text: "Clips in this note" });
+			head.createDiv({ cls: "oc-panel-title", text: item === f.path ? "Clips in this note" : "Clips it is about" });
 			const used = own.filter((c) => c.uses.length).length;
 			head.createDiv({ cls: "oc-panel-sub", text: `${plural(own.length, "clip")} · ${used} used` });
-			const sorted = [...own].sort((a, b) => store.place(a, f.path).line - store.place(b, f.path).line);
+			if (info) this.analysisRow(head, info);
+			const sorted = [...own].sort((a, b) => store.place(a, item).line - store.place(b, item).line);
 			// In book order, under each chapter, as the Outline shows headings. Pages and times are not chapters:
 			// with those (or none), all of them sit under the note's name.
-			const where = (c: Clip) => store.place(c, f.path).where.trim();
+			const where = (c: Clip) => store.place(c, item).where.trim();
 			const name = sorted[0].source || f.basename;
 			const chapters = new Set(sorted.map(where));
 			const byChapter = chapters.size > 1 && chapters.size <= sorted.length / 2 && ![...chapters].some((w) => /^(page|p\.)?\s*\d|^\d+:\d/i.test(w));
 			this.results(body, sorted.map((c) => ({ c })), {
 				keyOf: (c) => (byChapter && where(c) ? where(c) : name),
-				card: (c) => ({ onOpen: () => void this.plugin.openPlace(c, store.place(c, f.path)) }),
+				card: (c) => ({ take: true, onOpen: () => void this.plugin.openPlace(c, store.place(c, item)) }),
 			});
+			return;
+		}
+
+		// A person, place or idea an analysis made a note for: every clip about it, from any app.
+		const ent = this.plugin.analysis.entity(f.path);
+		const about = ent ? this.plugin.analysis.clipsAbout(f.path).filter((c) => !store.state(c.id).arch) : [];
+		if (ent && about.length) {
+			head.createDiv({ cls: "oc-panel-title", text: `Clips about ${ent.name}` });
+			const sources = new Set(about.map((c) => c.places[0]?.path));
+			head.createDiv({ cls: "oc-panel-sub", text: `${plural(about.length, "clip")} from ${plural(sources.size, "source")}` });
+			this.results(body, about.map((c) => ({ c })), { card: () => ({ take: true }) });
 			return;
 		}
 
@@ -430,8 +488,25 @@ export class PanelView extends ItemView {
 		// The clips you already put in this note: one group at the top, folded or open as set in Settings.
 		if (usedHere.length && this.plugin.settings.panelUsed !== "hidden") this.results(body, usedHere.map((c) => ({ c })), { keyOf: () => USED });
 
-		if (!order.length) {
+		// The note links to a person or idea an analysis has a note for: their clips, from every app, come first.
+		const shownIds = new Set<string>();
+		const cache = this.app.metadataCache.getFileCache(f);
+		const seenEnt = new Set<string>();
+		for (const l of [...(cache?.links ?? []), ...(cache?.frontmatterLinks ?? [])]) {
+			const dest = this.app.metadataCache.getFirstLinkpathDest(l.link.split("#")[0], f.path);
+			const e = dest ? this.plugin.analysis.entity(dest.path) : undefined;
+			if (!e || seenEnt.has(e.path) || seenEnt.size >= 3) continue;
+			seenEnt.add(e.path);
+			const list = this.plugin.analysis.clipsAbout(e.path).filter((c) => !skip.has(c.id) && !shownIds.has(c.id)).slice(0, 5);
+			if (!list.length) continue;
+			for (const c of list) shownIds.add(c.id);
+			this.results(body, list.map((c) => ({ c })), { keyOf: () => `About ${e.name}`, card: () => ({ take: true }) });
+		}
+		order = order.filter((r) => !shownIds.has(r.id));
+
+		if (!order.length && !shownIds.size) {
 			body.createDiv({ cls: "oc-muted oc-pad", text: text.trim().split(/\s+/).length < 5 ? "Write a few lines, and clips that fit show here." : "No clips fit this note yet. Search above to find one." });
+			this.today(body);
 		}
 		// Under each book or video, the best one first, as Obsidian's Search groups by note.
 		const why = new Map(order.map((r) => [r.id, r.why]));
@@ -456,6 +531,14 @@ export class PanelView extends ItemView {
 				void this.draw();
 			});
 		}
+	}
+
+	/** A few clips you have not used for a while, the same all day. False when there are none. */
+	private today(body: HTMLElement): boolean {
+		const list = this.plugin.todayClips().filter((c) => !this.plugin.store.state(c.id).arch);
+		if (!list.length) return false;
+		this.results(body, list.map((c) => ({ c })), { keyOf: () => "From your clips today", card: () => ({ take: true }) });
+		return true;
 	}
 
 	/** The clips that fit a note, best first: they share words with it, or are close in meaning. */
@@ -501,7 +584,7 @@ export class PanelView extends ItemView {
 	private drawChips() {
 		filterChips(this.plugin, this.chipsEl, this.q, () => this.changed());
 		const f = this.file;
-		if (!f || filterCount(this.q) || this.searchEl.value.trim() || !this.plugin.store.ready || this.plugin.store.byPath.get(f.path)?.length) return;
+		if (!f || filterCount(this.q) || this.searchEl.value.trim() || !this.plugin.store.ready || this.plugin.store.byPath.get(f.path)?.length || this.plugin.analysis.forNote(f.path) || this.plugin.analysis.entity(f.path)) return;
 		const cache = this.app.metadataCache.getFileCache(f);
 		const links = [...(cache?.links ?? []), ...(cache?.frontmatterLinks ?? [])].map((l) => l.link);
 		const ideas = sourcesFor([f.basename, ...(cache?.headings ?? []).map((h) => h.heading)], links, this.plugin.store.allSources());

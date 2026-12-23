@@ -222,7 +222,7 @@ const CHOICES: Record<string, readonly string[]> = {
 	tags: ["tap", "auto"],
 	near: ["close", "some", "loose"],
 	sort: ["fit", "relevance", "clipped", "used", "lastUsed", "source", "length", "color", "shuffle"],
-	group: ["none", "source", "kind", "tag", "month", "color", "use"],
+	group: ["none", "source", "kind", "tag", "about", "month", "color", "use"],
 	use: ["any", "unused", "used", "often"],
 	saved: ["any", "starred", "archived"],
 	noted: ["any", "yes", "no"],

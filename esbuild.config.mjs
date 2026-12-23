@@ -11,6 +11,9 @@ const ctx = await esbuild.context({
   logLevel: "info",
   sourcemap: prod ? false : "inline",
   treeShaking: true,
+  // Smaller and quicker to load: spaces and comments go, names stay, so an error still says where it happened.
+  minifyWhitespace: prod,
+  minifySyntax: prod,
   outfile: "main.js",
   // CHANGELOG.md goes into main.js as text, for the "What's new" tab.
   loader: { ".md": "text" },

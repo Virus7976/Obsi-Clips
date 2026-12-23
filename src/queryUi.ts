@@ -3,6 +3,7 @@ import { Menu, setIcon } from "obsidian";
 import type ClipsPlugin from "./main";
 import { COLORS, GROUPS, KINDS, SORTS, clearFilters, filterCount, splitSearch, type Query, type SortKey } from "./model";
 import { ListPicker } from "./ui";
+import { ENTITY_KINDS } from "./analysis";
 
 /** Only in the side bar: the clips that fit the open note come first. */
 const FIT: { id: SortKey; name: string } = { id: "fit", name: "Fits this note" };
@@ -72,6 +73,24 @@ export function filterMenu(plugin: ClipsPlugin, q: Query, e: MouseEvent, done: (
 				}, "Pick a tag").open();
 			}),
 	);
+	const ents = plugin.analysis.allEntities();
+	if (ents.length || q.about.length) {
+		label("People and ideas (all must match)");
+		for (const p of q.about) pick(plugin.analysis.entity(p)?.name ?? p.split("/").pop()?.replace(/\.md$/, "") ?? p, true, () => (q.about = q.about.filter((x) => x !== p)));
+		m.addItem((i) =>
+			i
+				.setTitle("Add person or idea…")
+				.setIcon("users")
+				.onClick(() => {
+					const kind = (k: string) => ENTITY_KINDS.find((x) => x.id === k)?.name ?? k;
+					const items = ents.filter((x) => !q.about.includes(x.path)).map((x) => ({ label: x.name, hint: `${kind(x.kind)} · ${x.count}`, value: x.path }));
+					new ListPicker(plugin.app, items, (v) => {
+						q.about = [...q.about, v];
+						apply();
+					}, "Pick a person, place or idea").open();
+				}),
+		);
+	}
 	label("Sources (any of them)");
 	for (const src of q.sources) pick(store.titleOf(src), true, () => (q.sources = q.sources.filter((x) => x !== src)));
 	m.addItem((i) =>
@@ -122,6 +141,7 @@ export function filterChips(plugin: ClipsPlugin, el: HTMLElement, q: Query, done
 	if (q.since !== "any") chip(q.since === "365" ? "Last year" : `Last ${q.since} days`, () => (q.since = "any"));
 	for (const t of q.tags) chip("#" + t, () => (q.tags = q.tags.filter((x) => x !== t)));
 	for (const s of q.sources) chip(plugin.store.titleOf(s), () => (q.sources = q.sources.filter((x) => x !== s)));
+	for (const p of q.about ?? []) chip(plugin.analysis.entity(p)?.name ?? p.split("/").pop()?.replace(/\.md$/, "") ?? p, () => (q.about = q.about.filter((x) => x !== p)));
 	if (filterCount(q) > 1) {
 		const all = el.createEl("button", { cls: "oc-chip-clear", text: "Clear all", attr: { type: "button" } });
 		all.addEventListener("click", () => {

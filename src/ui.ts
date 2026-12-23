@@ -1,8 +1,8 @@
 // Pieces shared by the screens: the clip card, the clip menu, and small pickers.
-import { FuzzySuggestModal, Menu, Modal, Notice, Platform, TFile, TFolder, setIcon, type App, type FuzzyMatch } from "obsidian";
+import { FuzzySuggestModal, Menu, Modal, Notice, Platform, SuggestModal, TFile, TFolder, setIcon, type App, type FuzzyMatch } from "obsidian";
 import type ClipsPlugin from "./main";
-import { KINDS, type Clip, type Kind, type Place } from "./model";
-import { originalLink } from "./insert";
+import { KINDS, type Clip, type Entity, type Kind, type Place } from "./model";
+import type { RelatedClip } from "./analysisIndex";
 import { PartPicker } from "./picker";
 import { DEEP_ALL, DEEP_MAX, deepFind } from "./deep";
 import { firstWordAt, plural, startBefore, type Range } from "./text";
@@ -82,6 +82,8 @@ export interface CardOptions {
 	focus?: string[];
 	/** Shown instead of the source line, for clips listed inside their own note. */
 	here?: boolean;
+	/** Show what an analysis makes of the clip, and who it links to. */
+	take?: boolean;
 	/** Clicking the card does this instead of opening it. */
 	onOpen?: () => void;
 	selected?: boolean;
@@ -132,9 +134,11 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 		};
 		if (note && !o.compact) prop("my note", "oc-prop-note").setText(note);
 		if (context && !o.compact) prop("context", "oc-prop-context").setText(context);
-		const src = prop(c.kind === "video" ? "video" : c.kind === "article" ? "article" : "source", "oc-prop-src");
+		if (c.analysis?.take && !o.compact) prop("analysis", "oc-prop-take").setText(c.analysis.take);
+		if (c.analysis?.about.length && !o.compact) entityChips(prop("people and ideas", "oc-prop-ents"), plugin, c.analysis.about);
+		const src = prop(c.kind === "video" ? "video" : c.kind === "article" ? "article" : c.kind === "film" ? "film" : "source", "oc-prop-src");
 		setIcon(src.createSpan({ cls: "oc-src-icon" }), kindIcon(c.kind));
-		src.createSpan({ cls: "oc-src-name", text: c.source + (p.where ? " · " + p.where : "") });
+		src.createSpan({ cls: "oc-src-name", text: c.source + filmBit(c) + (p.where ? " · " + p.where : "") });
 		const usedLine = prop("used");
 		const usedBtn = usedLine.createEl("button", { cls: "oc-used" + (c.uses.length ? " is-used" : ""), text: c.uses.length ? `${c.uses.length}×` : "Not yet", attr: { type: "button" } });
 		usedBtn.addEventListener("click", (e) => {
@@ -157,12 +161,15 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	}
 	if (note && !o.compact && !o.props) main.createDiv({ cls: "oc-note", text: note });
 	if (context && !o.compact && !o.quiet && !o.props) main.createDiv({ cls: "oc-context", text: context });
+	const take = !o.props && !o.textOnly && (o.take || (!o.compact && !o.quiet)) ? c.analysis : undefined;
+	if (take?.take) main.createDiv({ cls: "oc-take", text: take.take });
+	if (take?.about.length) entityChips(main.createDiv({ cls: "oc-ents" }), plugin, take.about);
 
 	const meta = o.props ? createDiv() : main.createDiv({ cls: "oc-meta" });
 	if (!o.here) {
 		const src = meta.createSpan({ cls: "oc-src" });
 		setIcon(src.createSpan({ cls: "oc-src-icon" }), kindIcon(c.kind));
-		src.createSpan({ text: c.source });
+		src.createSpan({ text: c.source + filmBit(c) });
 	}
 	if (p.where) meta.createSpan({ cls: "oc-where", text: p.where });
 	if (o.quiet) {
@@ -238,6 +245,11 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 			else if (e.key === "o") void plugin.openPlace(c);
 			else if (e.key === "s") plugin.toggleStar(c);
 			else if (e.key === "u" && c.uses.length) new UsesModal(plugin, c).open();
+			else if (e.key === "r") {
+				const related = plugin.analysis.related(c, 40);
+				if (related.length) new RelatedModal(plugin, c, related).open();
+				else new Notice("No related clips yet. They share people, ideas or tags.");
+			}
 		}
 	});
 	// Drag a clip into a note: it lands as a quote.
@@ -276,9 +288,18 @@ export function clipMenu(plugin: ClipsPlugin, c: Clip, at: MouseEvent | { x: num
 				.onClick(() => void plugin.openPlace(c, pl)),
 		);
 	}
-	const link = originalLink(p, c);
-	if (link) m.addItem((i) => i.setSection("open").setTitle(p.where ? `Open the original at ${p.where}` : "Open the original").setIcon("external-link").onClick(() => plugin.openUrl(link)));
+	const link = plugin.originalFor(c, p);
+	if (link) {
+		const site = /youtube\.com/.test(link) && !/youtube\.com/.test(p.link) ? "Open on YouTube" : /imdb\.com/.test(link) ? "Open on IMDb" : "Open the original";
+		m.addItem((i) => i.setSection("open").setTitle(p.where && !/imdb\.com/.test(link) ? `${site} at ${p.where}` : site).setIcon("external-link").onClick(() => plugin.openOriginal(c, p)));
+	}
+	if (c.analysis) {
+		const a = c.analysis;
+		m.addItem((i) => i.setSection("open").setTitle("Open the analysis").setIcon("network").onClick(() => void plugin.openNote(a.note)));
+	}
 	if (c.uses.length) m.addItem((i) => i.setSection("open").setTitle(`Show uses (${c.uses.length})`).setIcon("list").onClick(() => new UsesModal(plugin, c).open()));
+	const related = plugin.analysis.related(c, 40);
+	if (related.length) m.addItem((i) => i.setSection("open").setTitle(`Related clips (${related.length})`).setIcon("git-fork").onClick(() => new RelatedModal(plugin, c, related).open()));
 	m.addItem((i) => i.setSection("keep").setTitle(st.star ? "Unstar" : "Star").setIcon(st.star ? "star-off" : "star").onClick(() => plugin.toggleStar(c)));
 	m.addItem((i) => i.setSection("keep").setTitle("Edit tags…").setIcon("tags").onClick(() => new TagsModal(plugin, [c]).open()));
 	m.addItem((i) => i.setSection("keep").setTitle("Clips like this").setIcon("sparkle").onClick(() => plugin.openLibrary({ text: likeQuery(c) })));
@@ -290,6 +311,87 @@ export function clipMenu(plugin: ClipsPlugin, c: Clip, at: MouseEvent | { x: num
 	if (at instanceof MouseEvent) m.showAtMouseEvent(at);
 	else m.showAtPosition(at);
 	return m;
+}
+
+/** " · 2007" for a film, " · S2E5" for an episode. */
+function filmBit(c: Clip): string {
+	const f = c.film;
+	if (!f) return "";
+	if (c.kind === "show" && f.season) return ` · S${f.season}${f.episode ? "E" + f.episode : ""}`;
+	return f.year ? ` · ${f.year}` : "";
+}
+
+/**
+ * The people, places and ideas a clip links to, as small buttons. A click opens the note (the side bar then lists
+ * every clip about it); right-click shows only their clips in the library.
+ */
+export function entityChips(el: HTMLElement, plugin: ClipsPlugin, list: Entity[], max = 6): void {
+	for (const e of list.slice(0, max)) {
+		const b = el.createEl("button", { cls: "oc-ent", text: e.name, attr: { type: "button", "data-kind": e.kind, "aria-label": `Open ${e.name}` } });
+		b.addEventListener("click", (ev) => {
+			ev.stopPropagation();
+			void plugin.openNote(e.path, ev.ctrlKey || ev.metaKey);
+		});
+		b.addEventListener("contextmenu", (ev) => {
+			ev.preventDefault();
+			ev.stopPropagation();
+			const m = new Menu();
+			m.addItem((i) => i.setTitle(`Open ${e.name}`).setIcon("file-text").onClick(() => void plugin.openNote(e.path)));
+			m.addItem((i) => i.setTitle("Only clips about this").setIcon("list-filter").onClick(() => plugin.openLibrary({ about: [e.path] })));
+			m.showAtMouseEvent(ev);
+		});
+	}
+}
+
+/** Clips that share people, ideas or tags with one clip, from any app. Enter opens the part picker. */
+export class RelatedModal extends SuggestModal<RelatedClip> {
+	private current: RelatedClip | null = null;
+
+	constructor(
+		private plugin: ClipsPlugin,
+		private from: Clip,
+		private list: RelatedClip[],
+	) {
+		super(plugin.app);
+		this.setPlaceholder("Clips related to this one");
+		this.setInstructions([
+			{ command: "↵", purpose: "pick words" },
+			{ command: "ctrl ↵", purpose: "put all in" },
+			{ command: "esc", purpose: "close" },
+		]);
+		this.scope.register(["Mod"], "Enter", (e) => {
+			e.preventDefault();
+			const r = this.current;
+			if (r) {
+				this.close();
+				void this.plugin.putClip(r.clip);
+			}
+			return false;
+		});
+	}
+
+	getSuggestions(query: string): RelatedClip[] {
+		const q = query.trim().toLowerCase();
+		return q ? this.list.filter((r) => (r.clip.text + " " + r.clip.source + " " + r.why.join(" ")).toLowerCase().includes(q)) : this.list;
+	}
+
+	renderSuggestion(r: RelatedClip, el: HTMLElement) {
+		el.addClass("oc-related");
+		el.createDiv({ cls: "oc-related-text", text: r.clip.text });
+		const meta = el.createDiv({ cls: "oc-related-meta" });
+		setIcon(meta.createSpan({ cls: "oc-src-icon" }), kindIcon(r.clip.kind));
+		meta.createSpan({ text: r.clip.places[0]?.path === this.from.places[0]?.path ? "Same source" : r.clip.source });
+		if (r.why.length) meta.createSpan({ cls: "oc-related-why", text: "Shares " + r.why.join(", ") });
+		// Ctrl+Enter acts on the row the keys are on.
+		el.addEventListener("mousemove", () => (this.current = r));
+		new MutationObserver(() => {
+			if (el.hasClass("is-selected")) this.current = r;
+		}).observe(el, { attributes: true, attributeFilter: ["class"] });
+	}
+
+	onChooseSuggestion(r: RelatedClip) {
+		this.plugin.pickPart(r.clip);
+	}
 }
 
 /** A search for clips like this one: its rarest words. */

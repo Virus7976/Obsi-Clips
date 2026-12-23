@@ -14,6 +14,7 @@
 // The Obsi apps can add a context to a quote, written by AI: a > [!context] callout (> [!info] Context in older
 // versions) or a **Context:** line, then **Linked:** and a ^hl- id. It goes in `context`, never in `note`.
 
+import { analysisRole } from "./analysis";
 import { wordCount } from "./text";
 
 export type ClipFormat = "obsi" | "obsiread" | "bible" | "readest" | "readest-old" | "quote" | "mark" | "obsi-note";
@@ -176,7 +177,11 @@ export function parseClips(body: string, opts: ParseOptions = {}): ParsedClip[] 
 			// No closing ---: the first line was a rule, not frontmatter.
 			i = 0;
 			webPage = obsiNote = obsiRead = false;
-		} else i++;
+		} else {
+			// An analysis an Obsi app wrote with AI quotes the source: those quotes are not your clips.
+			if (analysisRole(lines.slice(1, i).join("\n"))) return [];
+			i++;
+		}
 	}
 
 	const push = (c: ParsedClip): boolean => {
