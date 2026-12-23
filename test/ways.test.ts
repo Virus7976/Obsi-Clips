@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addFootnote, fillTemplate, nextFootnote, pageOf, PRESET_WAYS, sentences, timeOf, usesField, waysFrom, waysFromOld } from "../src/ways";
+import { addFootnote, fillTemplate, nextFootnote, pageOf, placeText, PRESET_WAYS, sentences, timeOf, usesField, waysFrom, waysFromOld } from "../src/ways";
 
 test("fields fill, and a section shows only when its field has a value", () => {
 	const t = "{{source}}{{#page}}, p. {{page}}{{/page}}{{^page}} (no page){{/page}}";
@@ -70,4 +70,23 @@ test("saved ways are read safely, and old settings carry over", () => {
 	// The presets are copies: changing one never changes the next start.
 	old[1].name = "changed";
 	assert.notEqual(PRESET_WAYS[1].name, "changed");
+});
+
+test("text goes in at the cursor with the right spacing, the cursor after it", () => {
+	const at = (text: string, inline: boolean, before: string, after: string, prev = "") => {
+		const p = placeText(text, inline, before, after, prev);
+		return p.text.slice(0, p.cursor) + "|" + p.text.slice(p.cursor);
+	};
+	// A quote: own lines, and a blank line under it so your next words are not part of it.
+	assert.equal(at("> q", false, "", ""), "> q\n\n|");
+	assert.equal(at("> q", false, "I wrote", ""), "\n\n> q\n\n|");
+	assert.equal(at("> q", false, "", "", "A paragraph."), "\n> q\n\n|");
+	assert.equal(at("> q", false, "", "more"), "> q\n\n|");
+	// Gather's outline: headings and quotes, one block.
+	assert.equal(at("## Heat\n\n> q", false, "", "", "Intro."), "\n## Heat\n\n> q\n\n|");
+	// An embed is not a quote: one line break, the cursor right under it.
+	assert.equal(at("![[N#^a]]", false, "", ""), "![[N#^a]]\n|");
+	// Inline: a space where a word touches it, none before punctuation.
+	assert.equal(at("\u201Cq\u201D", true, "as she says", "and"), " \u201Cq\u201D |");
+	assert.equal(at("\u201Cq\u201D", true, "as she says ", "."), "\u201Cq\u201D|");
 });

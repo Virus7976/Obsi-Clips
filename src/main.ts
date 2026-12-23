@@ -332,7 +332,7 @@ export default class ClipsPlugin extends Plugin {
 	// Each command is complete on its own. What acts on one clip also sits in its menu and the editor's
 	// right-click menu, and every command can have a key in Settings > Hotkeys.
 	private addCommands() {
-		this.addCommand({ id: "put-clip", name: "Put a clip in", callback: () => this.openPicker() });
+		this.addCommand({ id: "put-clip", name: "Insert a clip", callback: () => this.openPicker() });
 		this.addCommand({ id: "find-and-cite", name: "Find and cite", icon: "text-search", callback: () => this.openFind() });
 		this.addCommand({ id: "open-library", name: "Open library", callback: () => this.openLibrary({}, true) });
 		this.addCommand({ id: "open-panel", name: "Search in side bar", callback: () => void this.searchPanel() });
@@ -340,10 +340,10 @@ export default class ClipsPlugin extends Plugin {
 		this.addCommand({ id: "search-deeper", name: "Search deeper with AI", checkCallback: (checking) => this.searchDeeper(checking) });
 		this.addCommand({ id: "save-copied", name: "Save copied text as a clip", callback: () => void this.saveCopied() });
 		this.addCommand({ id: "gather", name: "Gather highlights for this note", callback: () => void gather(this) });
-		this.addCommand({ id: "writing", name: "Notes with highlights saved for them", callback: () => openWriting(this) });
+		this.addCommand({ id: "writing", name: "Show notes with highlights saved for them", callback: () => openWriting(this) });
 		this.addCommand({
 			id: "save-for-here",
-			name: "Save the clip here for a note",
+			name: "Save the clip at the cursor for a note",
 			checkCallback: (checking) => {
 				const at = clipAtCursor(this);
 				if (!at) return false;
@@ -590,7 +590,7 @@ export default class ClipsPlugin extends Plugin {
 				menu.addItem((i) =>
 					i
 						.setSection("action")
-						.setTitle(sel ? "Put a clip like this here" : "Put a clip here")
+						.setTitle(sel ? "Insert a clip like this" : "Insert a clip")
 						.setIcon("quote")
 						.onClick(() => this.openPicker()),
 				);

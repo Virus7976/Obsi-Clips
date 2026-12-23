@@ -112,7 +112,7 @@ export class PanelView extends ItemView {
 		this.deeperBtn = this.navButton(bar, "telescope", "Search deeper with AI", () => {
 			if (!this.searchDeeper()) this.searchEl.focus();
 		});
-		this.navButton(bar, "corner-down-left", "Put a clip in", () => this.plugin.openPicker());
+		this.navButton(bar, "corner-down-left", "Insert a clip", () => this.plugin.openPicker());
 		this.navButton(bar, "library", "Open library", () => this.plugin.openLibrary({}, true));
 		this.filterBtn = this.navButton(bar, "list-filter", "Filter", (e) => filterMenu(this.plugin, this.q, e, () => this.changed(), (m) => this.showItems(m)));
 		this.sortBtn = this.navButton(bar, "arrow-up-down", "Sort", (e) => sortMenu(this.q, e, () => this.changed(), true));

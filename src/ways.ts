@@ -92,6 +92,24 @@ export function timeOf(where: string): string {
 	return /\b(\d{1,2}:\d{2}(?::\d{2})?)\b/.exec(where)?.[1] ?? "";
 }
 
+/**
+ * How text goes in at the cursor. Inline: a space on each side where a word touches it. A block: on lines of its
+ * own, a blank line above it when the line before has words, and a blank line after a quote (words typed right
+ * under a quote would be part of it) or before the rest of the line. Reel and Spaced Writing place their citations
+ * the same way. `before` and `after` are the cursor's line either side of it, `prev` the line above. Gives the
+ * text to insert and how far into it the cursor goes.
+ */
+export function placeText(text: string, inline: boolean, before: string, after: string, prev: string): { text: string; cursor: number } {
+	if (inline) {
+		const out = (before && !/\s$/.test(before) ? " " : "") + text + (after && !/^[\s.,;:!?)\]]/.test(after) ? " " : "");
+		return { text: out, cursor: out.length };
+	}
+	const pre = before.trim() ? "\n\n" : prev.trim() ? "\n" : "";
+	const quote = /^\s*>/.test(text.split("\n").pop() ?? "");
+	const out = pre + text + (after.trim() || quote ? "\n\n" : "\n");
+	return { text: out, cursor: out.length };
+}
+
 /** The line ending a note uses: Windows notes keep \r\n. */
 export function eolOf(body: string): string {
 	return /\r\n/.test(body) ? "\r\n" : "\n";

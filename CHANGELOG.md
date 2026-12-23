@@ -7,7 +7,7 @@
 Find and cite
 - **Find and cite**: a new command. One search over everything you saved: your clips (from the apps and Web Clipper), your film quotes from **Reel** and your topics from **Spaced Writing**, when those plugins are on. The icon on each row says what it is.
 - What you saved for this note comes first, then what the note links to (its book, film, people and ideas), then what shares its tags. With words typed, the best match wins and closeness breaks a tie. Things already in the note go last and say so.
-- Enter cites it the way its own plugin does: a clip with your way, a film quote in Reel's style, a topic as a heading to write under. The other keys keep their meanings from Put a clip in and Insert a quote, and the keys at the bottom follow the row you are on.
+- Enter cites it the way its own plugin does: a clip with your way, a film quote in Reel's style, a topic as a heading to write under. The other keys keep their meanings from Insert a clip and Insert a quote, and the keys at the bottom follow the row you are on.
 - `#tag`, `from:`, `since:7`, `color:` and `type:quote` work for all of it.
 - A highlight that is both a clip and a Reel quote shows once.
 - **Gather** adds Reel quotes and topics that fit your note, and **Find more…** adds anything you saved to the outline.
@@ -28,14 +28,14 @@ Writing with clips
 - **Save highlights for the note you write.** On the phone, a highlight's ⋮ in ObsiTube, ObsiRead and ObsiLearn has For: pick one of your notes (the ones you picked lately come first, the last one is one tap). Here, a clip's menu, or the right-click menu on a highlight, has **Save for a note…**. It is a tag on the highlight, `#for/My-essay`, so it syncs with the vault and the tag pane lists them.
 - **Gather shows them first**, under Saved for this note, already ticked, with your note on each. Put in makes the cited outline. Once a clip is in the note it stops waiting.
 - In a note with highlights saved for it, the side bar shows them first under Saved for this note, with **Gather N saved** under the title. The note's right-click menu has it too.
-- **Notes with highlights saved for them**: a new command. Every note with highlights waiting, the latest first, with how many and from how many sources. Enter opens the note and Gather, Ctrl+Enter only opens it. A renamed note's highlights still show, by the old name.
+- **Show notes with highlights saved for them**: a new command. Every note with highlights waiting, the latest first, with how many and from how many sources. Enter opens the note and Gather, Ctrl+Enter only opens it. A renamed note's highlights still show, by the old name.
 - A clip's menu says the note it is saved for (For My essay…), and **Not for My essay** takes it away. Undo is in the notice.
 - **Gather highlights for this note**: the clips that fit your note, grouped by source, person or idea, tag or colour. Put in makes an outline at the cursor, each clip cited the default way.
 - **Go to a person, place or idea**: search them all. Enter opens the note, Ctrl+Enter shows their clips.
 - On a clip you put in your note (a quote, an embed or a link), the right-click menu and new commands open its original, open it where it was clipped, and show where else it is used.
 - Quote and Quote callout end with a ↗ link to the original when the clip has no time or page: the web page at the words, the video at the second. A new field for your own ways: `{{original}}`.
 - An ObsiTube time in a quote links to YouTube at that second, so it opens on a computer too.
-- Search takes `from:` (a word of the source or author) and `since:7` (the last 7 days; `2w`, `3m` and `1y` work too), in the library, the side bar and Put a clip in. Your word for a colour is searched like the clip's words.
+- Search takes `from:` (a word of the source or author) and `since:7` (the last 7 days; `2w`, `3m` and `1y` work too), in the library, the side bar and Insert a clip. Your word for a colour is searched like the clip's words.
 
 Analyses
 - When ObsiTube, ObsiRead or ObsiLearn analyses something with AI, each of its clips shows what the analysis makes of it, and the people and ideas it links to. Click a name to open its note.
@@ -55,7 +55,14 @@ From the apps
 - A `.obsi` file dropped into the vault becomes a clip note with one click.
 - New command: **Save copied text as a clip**. It goes to `Obsi/Clips/Inbox.md`, with its link when the copy has one.
 
+Names and keys
+- **Insert a clip** is the new name of Put a clip in, so every insert command in Clips, Reel, Spaced Writing and Hours starts with Insert. Your hotkey stays.
+- **Save the clip at the cursor for a note**, the same words as the other commands for the clip at the cursor.
+- **Related clips** has the keys of Insert a clip: Shift+Enter puts all of it in, Ctrl+Enter copies.
+- The keys under each picker read the same way everywhere, and say cmd on a Mac.
+
 Fixes
+- **Gather** puts its outline after the line you are on with a blank line above and below, and the cursor under it, back in your note. Ctrl+Enter puts them in, and the button waits until something is ticked.
 - **Make this a clip** no longer drops the words after a highlight that is only part of a list item or quote (`- ==Key point== about why it matters`). Those lines keep their words; the highlight goes under Highlights.
 - **Colour…** finds a highlight with a "=" in it (`==x = y==`). When it cannot find the clip's own marks it says so and changes nothing, instead of colouring another highlight on the line.
 - Your word for a colour is not saved early by the Enter that picks a word in a Chinese, Japanese or Korean keyboard.

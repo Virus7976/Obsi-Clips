@@ -28,7 +28,7 @@ export function providers(plugin: ClipsPlugin): FindProvider[] {
 	return collectProviders((name, register) => ws.trigger(name, register));
 }
 
-/** A clip as a row. Enter, Shift+Enter and Ctrl+Enter keep their meanings from Put a clip in. */
+/** A clip as a row. Enter, Shift+Enter and Ctrl+Enter keep their meanings from Insert a clip. */
 export function clipItem(plugin: ClipsPlugin, c: Clip, path: string): FindItem {
 	const p = c.places[0];
 	return {

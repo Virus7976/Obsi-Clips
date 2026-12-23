@@ -368,18 +368,23 @@ export class RelatedModal extends SuggestModal<RelatedClip> {
 		this.setPlaceholder("Clips related to this one");
 		this.setInstructions([
 			{ command: "↵", purpose: "pick words" },
-			{ command: "ctrl ↵", purpose: "put all in" },
+			{ command: "shift ↵", purpose: "put all in" },
+			{ command: Platform.isMacOS ? "cmd ↵" : "ctrl ↵", purpose: "copy" },
 			{ command: "esc", purpose: "close" },
 		]);
-		this.scope.register(["Mod"], "Enter", (e) => {
-			e.preventDefault();
-			const r = this.current;
-			if (r) {
-				this.close();
-				void this.plugin.putClip(r.clip);
-			}
-			return false;
-		});
+		// The same keys as Insert a clip: Shift+Enter puts the whole clip in, Ctrl+Enter copies it.
+		for (const mod of ["Shift", "Mod"] as const) {
+			this.scope.register([mod], "Enter", (e) => {
+				e.preventDefault();
+				const r = this.current;
+				if (r) {
+					this.close();
+					if (mod === "Shift") void this.plugin.putClip(r.clip);
+					else void this.plugin.copyClip(r.clip);
+				}
+				return false;
+			});
+		}
 	}
 
 	getSuggestions(query: string): RelatedClip[] {

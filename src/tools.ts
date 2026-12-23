@@ -1,16 +1,19 @@
 // Tools for writing with clips: colours and their words, Web Clipper notes made into clips, gathering clips for a
 // note, and acting on the clip under the cursor.
-import { FuzzySuggestModal, MarkdownView, Modal, Notice, Setting, setIcon, TFile, type FuzzyMatch } from "obsidian";
+import { FuzzySuggestModal, MarkdownView, Modal, Notice, Platform, Setting, setIcon, TFile, type FuzzyMatch } from "obsidian";
 import type ClipsPlugin from "./main";
 import { APP_COLOURS, colourLabel, colourName, findColour, isKeyNote, KEY_NOTE, mergeWords, parseKeyNote, recolourLines, type ColourWords } from "./colours";
 import type { Clip, Place } from "./model";
-import { wayById, wayText } from "./insert";
+import { insertAtCursor, wayById, wayText } from "./insert";
 import { ENTITY_KINDS } from "./analysis";
 import { toClipNote } from "./webclip";
 import { forTag, isForTag, noteName, rememberRecent, waitingFor, withFor, withoutFor, writingNotes, type WritingNote } from "./writing";
 import { plural } from "./text";
 import { loadItems, REL, relevance, type FindItem } from "./find";
 import { FindModal, noteContext, noteCtx, providers } from "./findModal";
+
+/** "ctrl ↵", or "cmd ↵" on a Mac, for the keys under a picker. */
+const MOD_ENTER = Platform.isMacOS ? "cmd ↵" : "ctrl ↵";
 
 // ---------------------------------------------------------------------------
 // Colour words
@@ -81,9 +84,9 @@ export class ColourPicker extends FuzzySuggestModal<ColourItem> {
 		super(plugin.app);
 		this.setPlaceholder(placeholder);
 		this.setInstructions([
-			{ command: "↑↓", purpose: "to move" },
-			{ command: "↵", purpose: "to pick" },
-			{ command: "esc", purpose: "to close" },
+			{ command: "↑↓", purpose: "move" },
+			{ command: "↵", purpose: "pick" },
+			{ command: "esc", purpose: "close" },
 		]);
 	}
 
@@ -282,8 +285,9 @@ class EntityPicker extends FuzzySuggestModal<EntityItem> {
 		super(plugin.app);
 		this.setPlaceholder("Go to a person, place or idea");
 		this.setInstructions([
-			{ command: "↵", purpose: "to open its note" },
-			{ command: "ctrl ↵", purpose: "to see its clips in the library" },
+			{ command: "↵", purpose: "open note" },
+			{ command: MOD_ENTER, purpose: "show clips" },
+			{ command: "esc", purpose: "close" },
 		]);
 		this.scope.register(["Mod"], "Enter", (e) => {
 			e.preventDefault();
@@ -393,6 +397,12 @@ export class GatherModal extends Modal {
 	onOpen(): void {
 		this.modalEl.addClass("oc-modal", "oc-gather");
 		this.setTitle("Gather highlights for this note");
+		// Ctrl+Enter puts them in from anywhere in the window, a ticked box or the dropdown too.
+		this.scope.register(["Mod"], "Enter", (e) => {
+			e.preventDefault();
+			void this.put();
+			return false;
+		});
 		this.draw();
 	}
 
@@ -428,6 +438,7 @@ export class GatherModal extends Modal {
 				if (box.checked) this.picked.add(e.id);
 				else this.picked.delete(e.id);
 				put.setText(this.putLabel());
+				put.disabled = !this.picked.size;
 			});
 			const body = row.createDiv({ cls: "oc-gather-body" });
 			const text = c ? c.text : (it?.title ?? "");
@@ -452,7 +463,8 @@ export class GatherModal extends Modal {
 		list.scrollTop = scroll;
 		const foot = el.createDiv({ cls: "modal-button-container" });
 		foot.createEl("button", { text: "Find more…" }).addEventListener("click", () => this.findMore());
-		const put = foot.createEl("button", { cls: "mod-cta", text: this.putLabel() });
+		const put = foot.createEl("button", { cls: "mod-cta", text: this.putLabel(), attr: { "aria-label": MOD_ENTER } });
+		put.disabled = !this.picked.size;
 		put.addEventListener("click", () => void this.put());
 		foot.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
 	}
@@ -513,13 +525,14 @@ export class GatherModal extends Modal {
 				}
 			}
 		}
-		const line = editor.getLine(cur.line);
-		const text = (line.trim() ? "\n\n" : "") + parts.join("\n\n") + "\n\n";
-		const at = line.trim() ? { line: cur.line, ch: line.length } : { line: cur.line, ch: 0 };
-		editor.transaction({ changes: [{ from: at, to: at, text }] });
 		const now = Date.now();
 		for (const e of chosen) if (e.clip) this.plugin.store.setState(e.clip.id, { ...this.plugin.store.state(e.clip.id), put: now });
 		this.close();
+		// After the line you are on, never inside your sentence; then the same spacing as one clip put in, the
+		// cursor under the outline and back in the note.
+		this.app.workspace.setActiveLeaf(this.view.leaf, { focus: true });
+		editor.setCursor({ line: cur.line, ch: editor.getLine(cur.line).length });
+		insertAtCursor(editor, parts.join("\n\n"));
 		new Notice(`Put ${this.count(chosen.map((e) => e.id))} in, under ${plural(groups.length, "heading")}.`);
 	}
 }
@@ -604,9 +617,9 @@ class SaveForPicker extends FuzzySuggestModal<TFile> {
 		this.recent = plugin.settings.writingRecent;
 		this.setPlaceholder("Save for which note?");
 		this.setInstructions([
-			{ command: "↑↓", purpose: "to move" },
-			{ command: "↵", purpose: "to save it for that note" },
-			{ command: "esc", purpose: "to close" },
+			{ command: "↑↓", purpose: "move" },
+			{ command: "↵", purpose: "save for it" },
+			{ command: "esc", purpose: "close" },
 		]);
 	}
 
@@ -705,7 +718,7 @@ export function saveFor(plugin: ClipsPlugin, clips: Clip[]): void {
 export function notFor(plugin: ClipsPlugin, c: Clip): void {
 	const { own, fromNote } = savedFor(plugin, c);
 	if (!own.length) {
-		if (fromNote.length) new Notice(`Saved for ${forName(plugin, fromNote[0])} in its note, so take it off where it was made: For in the Obsi app, or the #${fromNote[0]} tag.`);
+		if (fromNote.length) new Notice(`Saved for ${forName(plugin, fromNote[0])} in its note. Take it off with For in the Obsi app, or remove #${fromNote[0]} there.`);
 		return;
 	}
 	const before = setOwnTags(plugin, [c], withoutFor);
@@ -722,11 +735,11 @@ export class WritingModal extends FuzzySuggestModal<WritingNote<Clip>> {
 		private items: WritingNote<Clip>[],
 	) {
 		super(plugin.app);
-		this.setPlaceholder("Notes with highlights saved for them");
+		this.setPlaceholder("Find a note to write in");
 		this.setInstructions([
-			{ command: "↵", purpose: "to open it and gather" },
-			{ command: "ctrl ↵", purpose: "to open it" },
-			{ command: "esc", purpose: "to close" },
+			{ command: "↵", purpose: "open and gather" },
+			{ command: MOD_ENTER, purpose: "open" },
+			{ command: "esc", purpose: "close" },
 		]);
 		this.scope.register(["Mod"], "Enter", (e) => {
 			e.preventDefault();

@@ -61,13 +61,13 @@ None has a key at first. Set keys in **Settings → Hotkeys**: search for "Clips
 | Command | What it does |
 |---|---|
 | **Find and cite** | One search over everything you saved: clips, and with **Reel** and **Spaced Writing** on, film quotes and topics too. See [Find and cite](#find-and-cite). |
-| **Put a clip in** | Opens the clip picker. The clips that fit your note come first. With text selected, it searches for clips like that text and puts the clip after it. With no note open, it asks which note. |
+| **Insert a clip** | Opens the clip picker. The clips that fit your note come first. With text selected, it searches for clips like that text and puts the clip after it. With no note open, it asks which note. |
 | **Open library** | Opens the library, or goes to it, with the cursor in its search. |
 | **Search in side bar** | Opens the side bar with the cursor in its search, even while you write in a note. Escape clears the search, and Escape again goes back to your note. The side bar tab that was there before comes back when you put a clip in. |
 | **Search deeper with AI** | With AI set up, AI looks deeper for what is in the search box of the library or side bar, and the list moves to what it finds. It has no key of its own: give it one here. |
 | **Save copied text as a clip** | Saves the text you copied as a clip in `Obsi/Clips/Inbox.md`. When the copied text ends with a web address, as a copy from a browser often does, the clip links to it. Text that is a clip already is not saved twice. |
 | **Gather highlights for this note** | Lists the clips saved for this note first (from For in the Obsi apps, or **Save for a note…** here), then the clips that fit the note you write, ticked, grouped by source, person or idea, tag or colour. Reel quotes and Spaced Writing topics that fit the note are there too, and **Find more…** adds anything you saved. **Put in** makes an outline at the cursor: a heading for each group and each clip cited the default way, so you can write around them. |
-| **Notes with highlights saved for them** | Every note with highlights saved for it and not put in yet, the latest first. Enter opens the note with Gather. A highlight is saved for a note with a `#for/Note-name` tag, which the Obsi apps write and a clip's menu adds. |
+| **Show notes with highlights saved for them** | Every note with highlights saved for it and not put in yet, the latest first. Enter opens the note with Gather. A highlight is saved for a note with a `#for/Note-name` tag, which the Obsi apps write and a clip's menu adds. |
 | **Go to a person, place or idea** | Search the people, places, works and ideas from the Obsi apps' analyses. Enter opens the note, and the side bar lists their clips. Ctrl+Enter shows their clips in the library. |
 | **Open the original of the clip at the cursor** | The video at the second, the web page at the words, the book at its page. |
 | **Open the clip at the cursor where it was clipped** | From a quote or link in your note to the clip in its own note. |
@@ -96,9 +96,9 @@ When the open note is a clip note (a book, video or article), the side bar shows
 
 ![The side bar on a phone](docs/media/phone-panel.png)
 
-### Put a clip in
+### Insert a clip
 
-Run **Put a clip in**, or right-click in a note and pick **Put a clip here**. Before you type, the clips that fit your note are at the top. Type a few letters to search: exact words come first, then the start of words, then small typos.
+Run **Insert a clip**, or right-click in a note and pick **Insert a clip**. Before you type, the clips that fit your note are at the top. Type a few letters to search: exact words come first, then the start of words, then small typos.
 
 Select some text first to find clips like it. The picker searches with its two strongest words, and the clip goes in after your text, never over it.
 
@@ -157,7 +157,7 @@ A quote callout looks like this:
 
 For a video clip, the time is a link that opens the video at that second.
 
-![Put a clip in](docs/media/put-clip.png)
+![Insert a clip](docs/media/put-clip.png)
 
 ### Times used
 
@@ -179,7 +179,7 @@ Every clip in one place. It looks like a Bases cards view: the clips fill the pa
 
 ![The library as cards](docs/media/library-cards.png)
 
-- **Search** with words, `#tag`, `is:unused`, `is:used`, `is:starred`, `is:archived`, `is:noted`, `is:today`, `is:analysed`, `about:lovelace`, `color:green` (or your word for a colour, `color:idea`), `type:book`, `from:breach` (a word of the source or author) or `since:7` (clipped in the last 7 days; `2w`, `3m`, `1y` work too). The same words work in **Put a clip in**.
+- **Search** with words, `#tag`, `is:unused`, `is:used`, `is:starred`, `is:archived`, `is:noted`, `is:today`, `is:analysed`, `about:lovelace`, `color:green` (or your word for a colour, `color:idea`), `type:book`, `from:breach` (a word of the source or author) or `since:7` (clipped in the last 7 days; `2w`, `3m`, `1y` work too). The same words work in **Insert a clip**.
 - **Sort** by best match, date clipped, times used, last used, source, length, colour or shuffle.
 - **Reverse** any sort with the arrow button next to it.
 - **Filter** by type, colour, used or not, starred or archived, has your note, date clipped, tags, people and ideas, and sources. It is one menu, like Obsidian's own. Each filter shows as a chip you can remove.

@@ -5,7 +5,7 @@ import { webLink } from "./links";
 import type { Settings } from "./settings";
 import { parseClips } from "./parse";
 import { normalize } from "./text";
-import { addFootnote, appendText, eolOf, fillTemplate, nextFootnote, pageOf, PRESET_WAYS, timeOf, usesField, type Way } from "./ways";
+import { addFootnote, appendText, eolOf, fillTemplate, nextFootnote, pageOf, placeText, PRESET_WAYS, timeOf, usesField, type Way } from "./ways";
 /** The link to the place in the original (the video moment, the page), when there is one. */
 export function originalLink(p: Place, c: Clip): string {
 	if (p.link) return p.link;
@@ -201,20 +201,9 @@ function insertion(editor: Editor, t: WayText): { at: { line: number; ch: number
 	// After a selection, never over it: the selection may be what the clip was searched by.
 	const cur = editor.getCursor("to");
 	const line = editor.getLine(cur.line);
-	const before = line.slice(0, cur.ch);
-	const after = line.slice(cur.ch);
-	if (t.inline) {
-		const text = (before && !/\s$/.test(before) ? " " : "") + t.text + (after && !/^[\s.,;:!?)]/.test(after) ? " " : "");
-		return { at: cur, text, after: { line: cur.line, ch: cur.ch + text.length } };
-	}
-	let pre = "";
-	if (before.trim()) pre = "\n\n";
-	else if (cur.line > 0 && editor.getLine(cur.line - 1).trim()) pre = "\n";
-	// Under a quote, a blank line first: words typed right under it would be part of the quote.
-	const quote = /^\s*>/.test(t.text.split("\n").pop() ?? "");
-	const post = after.trim() || quote ? "\n\n" : "\n";
-	const block = pre + t.text + post;
-	return { at: cur, text: block, after: { line: cur.line + block.split("\n").length - 1, ch: 0 } };
+	const p = placeText(t.text, t.inline, line.slice(0, cur.ch), line.slice(cur.ch), cur.line > 0 ? editor.getLine(cur.line - 1) : "");
+	const lines = p.text.slice(0, p.cursor).split("\n");
+	return { at: cur, text: p.text, after: { line: cur.line + lines.length - 1, ch: (lines.length > 1 ? 0 : cur.ch) + (lines.pop() ?? "").length } };
 }
 
 /**
