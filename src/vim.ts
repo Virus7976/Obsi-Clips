@@ -35,6 +35,8 @@ export interface KeyPlace {
 	deeper?: () => boolean;
 	/** Opens the Filter menu. */
 	filter?: () => void;
+	/** The clip that had the cursor last in this same list: from the search box, the cursor goes back there. */
+	last?: () => string;
 	/** Runs a search that waits for a pause in typing, now. */
 	flush?: () => void;
 }
@@ -222,7 +224,15 @@ export function searchKeys(at: KeyPlace, clear: () => void): (e: KeyboardEvent) 
 	return (e: KeyboardEvent) => {
 		if (e.isComposing) return;
 		if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "Escape") at.flush?.();
-		const first = () => cardsIn(at.list)[0];
+		const first = () => {
+			const cards = cardsIn(at.list);
+			const id = at.last?.();
+			const same = id ? cards.find((c) => c.dataset.id === id) : undefined;
+			if (same || !at.list.scrollTop) return same ?? cards[0];
+			// That clip left the list ("Not used yet" is on): the first one you can see.
+			const top = at.list.getBoundingClientRect().top;
+			return cards.find((c) => c.getBoundingClientRect().top >= top) ?? cards[0];
+		};
 		// "Enter searches deeper with AI" in Settings: Enter asks AI, and the list moves to what it finds.
 		if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && at.plugin.settings.ai.enter && at.deeper?.()) {
 			e.preventDefault();
@@ -246,6 +256,38 @@ export function searchKeys(at: KeyPlace, clear: () => void): (e: KeyboardEvent) 
 		}
 		at.plugin.target.backToNote();
 	};
+}
+
+/**
+ * The place of a list, kept while its tab is hidden behind another one. A hidden list has no scroll place: one
+ * drawn again there would come back at its top.
+ */
+export class ListPlace {
+	private top = 0;
+
+	constructor(private el: HTMLElement) {
+		el.addEventListener("scroll", () => {
+			if (!this.waiting && el.isShown()) this.top = el.scrollTop;
+		});
+	}
+
+	/** Set while hidden: goes on when the list shows again. */
+	private waiting = false;
+
+	get(): number {
+		return this.waiting || !this.el.isShown() ? this.top : this.el.scrollTop;
+	}
+
+	set(top: number) {
+		this.top = top;
+		this.waiting = !this.el.isShown();
+		if (!this.waiting) this.el.scrollTop = top;
+	}
+
+	/** The view shows, or has a new size. */
+	shown() {
+		if (this.waiting && this.el.isShown()) this.set(this.top);
+	}
 }
 
 /** The cards in order, skipping the ones in a folded group. */

@@ -1,5 +1,13 @@
 # What's new
 
+## 1.2.1 (22 Dec 2026)
+
+**The list stays where you were.**
+
+- After you put a clip in and go back to the side bar, the list is at the same place, also when another tab was over it. The library does the same.
+- With a filter on, putting a clip in no longer changes the order of the list.
+- Enter in the search box goes back to the clip you were on, not to the first one. When that clip left the list, it goes to the first one you can see.
+
 ## 1.2.0 (22 Dec 2026)
 
 **The side bar does all the library does.**

@@ -6,7 +6,7 @@ import { aiFind, clipCard, iconButton, kindName, TagsModal } from "./ui";
 import { filterChips, filterMenu, groupMenu, sortMenu } from "./queryUi";
 import { fuzzyMatch, plural } from "./text";
 import { GET_MB } from "./meaning";
-import { holdFocus, listKeys, searchKeys, viewScope } from "./vim";
+import { holdFocus, ListPlace, listKeys, searchKeys, viewScope } from "./vim";
 
 export const LIBRARY_VIEW = "clips-library";
 const PAGE = 60;
@@ -22,6 +22,9 @@ export class LibraryView extends ItemView {
 	private filterBtn!: ToolButton;
 	private groupBtn!: ToolButton;
 	private selectBar!: HTMLElement;
+	private place!: ListPlace;
+	/** The clip that had the cursor last in this search. */
+	private lastId = "";
 	private hits: Hit[] = [];
 	private extra: Hit[] = [];
 	/** What AI found when asked to search deeper, after the results from this device. */
@@ -107,7 +110,11 @@ export class LibraryView extends ItemView {
 		this.chipsEl = root.createDiv({ cls: "oc-chips" });
 		this.selectBar = root.createDiv({ cls: "oc-select-bar is-hidden" });
 		this.listEl = root.createDiv({ cls: "oc-list", attr: { role: "feed", "aria-label": "Clips" } });
-		const keys = { plugin: this.plugin, list: this.listEl, search: this.searchEl, all: () => this.more?.(1000), deeper: () => this.searchDeeper(), flush: () => this.flushSearch(), filter: () => this.filterBtn.el.querySelector<HTMLElement>(".text-icon-button")?.click() };
+		this.place = new ListPlace(this.listEl);
+		this.registerDomEvent(this.listEl, "focusin", (e) => {
+			this.lastId = (e.target as HTMLElement).closest<HTMLElement>(".oc-card")?.dataset.id ?? this.lastId;
+		});
+		const keys = { last: () => this.lastId, plugin: this.plugin, list: this.listEl, search: this.searchEl, all: () => this.more?.(1000), deeper: () => this.searchDeeper(), flush: () => this.flushSearch(), filter: () => this.filterBtn.el.querySelector<HTMLElement>(".text-icon-button")?.click() };
 		this.registerDomEvent(this.searchEl, "keydown", searchKeys(keys, () => {
 			this.searchEl.value = "";
 			this.onSearch();
@@ -124,6 +131,11 @@ export class LibraryView extends ItemView {
 			}
 		});
 		this.refresh(true);
+	}
+
+	/** Also runs when the tab shows again. */
+	onResize() {
+		this.place?.shown();
 	}
 
 	async onClose() {
@@ -183,11 +195,11 @@ export class LibraryView extends ItemView {
 		// Meaning search on this device is fast, so it runs before the list is drawn.
 		if (words && words !== this.deepFor && this.plugin.meaning.usable("search")) this.nearLocal(words);
 		this.drawHead();
-		const scroll = this.listEl.scrollTop;
+		const scroll = this.place.get();
+		if (reset) this.lastId = "";
 		// A redraw that is not a new search keeps as many cards as were drawn, so the place is kept too.
 		this.draw(!reset);
-		if (!reset) this.listEl.scrollTop = scroll;
-		else this.listEl.scrollTop = 0;
+		this.place.set(reset ? 0 : scroll);
 		if (words && this.plugin.ai.usable() && this.plugin.settings.ai.meaning && words !== this.meaningFor && !this.plugin.meaning.usable("search")) {
 			window.clearTimeout(this.meaningTimer);
 			this.meaningTimer = window.setTimeout(() => void this.addMeaning(words), 700);

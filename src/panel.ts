@@ -7,7 +7,7 @@ import { aiFind, clipCard, kindName, type CardOptions } from "./ui";
 import { clearFilters, filterCount, groupHits, runQuery, searchFilters, sourcesFor, splitSearch, type Clip, type Hit, type Query, type SortKey } from "./model";
 import { filterChips, filterMenu, groupMenu, sortMenu } from "./queryUi";
 import { plural } from "./text";
-import { holdFocus, listKeys, searchKeys, viewScope } from "./vim";
+import { holdFocus, ListPlace, listKeys, searchKeys, viewScope } from "./vim";
 
 export const PANEL_VIEW = "clips-panel";
 
@@ -59,6 +59,11 @@ export class PanelView extends ItemView {
 	/** Draws that wait on the note's text now, and the place of the list before them. */
 	private drawing = 0;
 	private top = 0;
+	private place!: ListPlace;
+	/** The clip that had the cursor last. */
+	private lastId = "";
+	/** The order by fit, kept while the search, filters and note are the same: a quote put in must not move the list. */
+	private fitOrder: { key: string; rank: Map<string, number> } | null = null;
 	/** How many clips this draw has, folded and not drawn ones too. */
 	private total = 0;
 	private filterBtn!: HTMLElement;
@@ -126,7 +131,11 @@ export class PanelView extends ItemView {
 		this.chipsEl = root.createDiv({ cls: "oc-chips is-hidden" });
 		this.headEl = root.createDiv({ cls: "oc-panel-head" });
 		this.bodyEl = root.createDiv({ cls: "oc-panel-body" });
-		const keys = { plugin: this.plugin, list: this.bodyEl, search: this.searchEl, deeper: () => this.searchDeeper(), filter: () => this.filterBtn.click() };
+		this.place = new ListPlace(this.bodyEl);
+		this.registerDomEvent(this.bodyEl, "focusin", (e) => {
+			this.lastId = (e.target as HTMLElement).closest<HTMLElement>(".oc-card")?.dataset.id ?? this.lastId;
+		});
+		const keys = { last: () => this.lastId, plugin: this.plugin, list: this.bodyEl, search: this.searchEl, deeper: () => this.searchDeeper(), filter: () => this.filterBtn.click() };
 		this.registerDomEvent(this.searchEl, "keydown", searchKeys(keys, () => {
 			this.searchEl.value = "";
 			void this.draw();
@@ -224,6 +233,11 @@ export class PanelView extends ItemView {
 		this.soon(50);
 	}
 
+	/** Also runs when the tab shows again. */
+	onResize() {
+		this.place?.shown();
+	}
+
 	private soon(ms: number) {
 		window.clearTimeout(this.timer);
 		this.timer = window.setTimeout(() => void this.draw(), ms);
@@ -253,13 +267,14 @@ export class PanelView extends ItemView {
 		if (!this.bodyEl) return;
 		const back = holdFocus(this.bodyEl);
 		this.q.text = this.searchEl.value.trim();
-		if (!this.drawing) this.top = this.bodyEl.scrollTop;
+		if (!this.drawing) this.top = this.place.get();
 		// The same list again keeps its place. A new search, filter or note starts at the top.
 		const key = JSON.stringify(this.q) + (this.browsing() ? "" : (this.file?.path ?? ""));
 		if (key !== this.pageFor) {
 			this.pageFor = key;
 			this.page = PAGE;
 			this.top = 0;
+			this.lastId = "";
 		}
 		this.drawing++;
 		try {
@@ -267,7 +282,7 @@ export class PanelView extends ItemView {
 		} finally {
 			this.drawing--;
 		}
-		this.bodyEl.scrollTop = this.top;
+		this.place.set(this.top);
 		// The count under Search: every clip found, from matches, meaning search and AI.
 		this.headEl.querySelector(".oc-search-count")?.setText(plural(this.total, "clip"));
 		this.filterBtn.toggleClass("is-active", filterCount(this.q) > 0);
@@ -456,9 +471,14 @@ export class PanelView extends ItemView {
 
 	/** The clips that fit the note first. The rest after them: one book or film in its own order, else the newest first. */
 	private fitFirst(hits: Hit[], f: TFile, text: string): Hit[] {
-		const ids = new Set(hits.map((h) => h.clip.id));
-		const skip = new Set(this.plugin.store.clips.filter((c) => !ids.has(c.id)).map((c) => c.id));
-		const rank = new Map(this.fitting(f, text, hits.map((h) => h.clip), skip, hits.length).order.map((r, i) => [r.id, i]));
+		const key = f.path + "\n" + this.pageFor;
+		if (this.fitOrder?.key !== key) {
+			const ids = new Set(hits.map((h) => h.clip.id));
+			const skip = new Set(this.plugin.store.clips.filter((c) => !ids.has(c.id)).map((c) => c.id));
+			const { order } = this.fitting(f, text, hits.map((h) => h.clip), skip, hits.length);
+			this.fitOrder = { key, rank: new Map(order.map((r, i) => [r.id, i])) };
+		}
+		const { rank } = this.fitOrder;
 		const one = this.q.sources.length === 1 ? this.q.sources[0] : "";
 		const line = (h: Hit) => (one ? this.plugin.store.place(h.clip, one).line : 0);
 		// One change of order turns the whole list around, as in the library.
