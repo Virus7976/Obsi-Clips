@@ -1184,3 +1184,5 @@ button.oc-analysis-btn { display: inline-flex; align-items: center; gap: 4px; pa
 .oc-gather-body { min-width: 0; }
 .oc-gather-text { font-size: var(--font-ui-small); line-height: var(--line-height-normal); }
 .oc-gather-src { font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.oc-gather-head.is-saved { color: var(--text-accent); }
+.oc-gather-note { font-size: var(--font-ui-smaller); color: var(--text-muted); font-style: italic; }

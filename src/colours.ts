@@ -154,21 +154,23 @@ export function recolourLines(lines: string[], from: number, to: number, text: s
 			return out;
 		}
 	}
-	// The ==mark== or <mark> that holds the clip's first words; else the first one.
+	// The ==mark== or <mark> that holds the clip's first words. A mark may hold a single "=" (x = y).
 	type Hit = { line: number; start: number; len: number; inner: string; html: boolean };
 	const hits: Hit[] = [];
 	for (let n = from; n <= end; n++) {
 		const l = out[n];
-		const re = /==([^=\n]+)==|<mark\b[^>]*>([^<\n]*)<\/mark>/gi;
+		const re = /==((?:[^=\n]|=(?!=))+?)==|<mark\b[^>]*>([^<\n]*)<\/mark>/gi;
 		for (let m = re.exec(l); m; m = re.exec(l)) hits.push({ line: n, start: m.index, len: m[0].length, inner: m[1] ?? m[2] ?? "", html: m[2] !== undefined });
 	}
-	const hit = hits.find((h) => want && plain(h.inner).startsWith(want.slice(0, Math.max(8, Math.min(want.length, 30))))) ?? hits.find((h) => want && plain(h.inner) && want.startsWith(plain(h.inner).slice(0, 20))) ?? hits[0];
+	const hit = hits.find((h) => want && plain(h.inner).startsWith(want.slice(0, Math.max(8, Math.min(want.length, 30))))) ?? hits.find((h) => want && plain(h.inner) && want.startsWith(plain(h.inner).slice(0, 20)));
 	if (hit) {
 		const words = hit.inner.replace(new RegExp("^\\s*" + CIRCLES.source + "\\s*", "u"), "");
 		const l = out[hit.line];
 		out[hit.line] = l.slice(0, hit.start) + "==" + emoji + words + "==" + l.slice(hit.start + hit.len);
 		return out;
 	}
+	// Marks, but none holds the clip's words: colouring another one would be wrong, so nothing is written.
+	if (hits.length) return null;
 	// A film quote: "> 🟡 words" with no marks.
 	for (let n = from; n <= end; n++) {
 		const m = new RegExp("^(>\\s?)" + CIRCLES.source + "\\s?", "u").exec(out[n]);

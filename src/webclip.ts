@@ -47,14 +47,24 @@ export function unmark(line: string): string {
 		.join("");
 }
 
-/** True when the clip is a block of its own (a quote or a list item that is all highlight), not a mark in a paragraph. */
+/**
+ * True when the clip is a block of its own (a quote or a list item that is all highlight, apart from its link, tags
+ * and id), not a mark in a paragraph.
+ */
 function isBlock(c: ParsedClip, lines: string[]): boolean {
 	const first = lines[c.line] ?? "";
 	if (!/^\s*(>|- )/.test(first)) return false;
-	const rest = unmark(lines.slice(c.line, c.endLine + 1).join(" "))
+	// The quote's own lines (a list item is one line). The note under it belongs to the clip but is not the quote.
+	let last = c.line;
+	if (/^\s*>/.test(first)) while (last < c.endLine && /^\s*>/.test(lines[last + 1] ?? "")) last++;
+	const rest = unmark(lines.slice(c.line, last + 1).join(" "))
 		.replace(/^\s*(>\s?|- )/gm, " ")
-		.replace(/\[[^\]]*\]\([^)]*\)|\s\^[\w-]+\s*$/g, " ");
-	return normalize(rest).startsWith(normalize(c.text));
+		.replace(/\[↗\]\([^)]*\)|\s\^[\w-]+\s*$/g, " ")
+		.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/(\s+#[\p{L}\p{N}_/-]+)+\s*$/u, " ");
+	// All of the line must be the highlight: "- ==Key point== about why it matters" is a mark in a list item, and
+	// taking the line out would lose "about why it matters".
+	return normalize(rest) === normalize(c.text);
 }
 
 /** The note in the Obsi apps' shape. Null when it has no web highlights to move, or they are in that shape already. */

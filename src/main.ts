@@ -21,7 +21,7 @@ import { MeaningIndex } from "./meaning";
 import { hashId, keywords, normalize, plural } from "./text";
 import { linkToOpen, originalToOpen } from "./links";
 import { NotePicker, UsesModal } from "./ui";
-import { clipAtCursor, colourFor, ColourKeys, gather, goToEntity, isWebNote, makeClipNote, nameColours, recolour } from "./tools";
+import { clipAtCursor, colourFor, ColourKeys, gather, goToEntity, isWebNote, makeClipNote, nameColours, openWriting, recolour, saveFor, waitingHere } from "./tools";
 import { colourLabel } from "./colours";
 
 export default class ClipsPlugin extends Plugin {
@@ -338,6 +338,17 @@ export default class ClipsPlugin extends Plugin {
 		this.addCommand({ id: "search-deeper", name: "Search deeper with AI", checkCallback: (checking) => this.searchDeeper(checking) });
 		this.addCommand({ id: "save-copied", name: "Save copied text as a clip", callback: () => void this.saveCopied() });
 		this.addCommand({ id: "gather", name: "Gather highlights for this note", callback: () => void gather(this) });
+		this.addCommand({ id: "writing", name: "Notes with highlights saved for them", callback: () => openWriting(this) });
+		this.addCommand({
+			id: "save-for-here",
+			name: "Save the clip here for a note",
+			checkCallback: (checking) => {
+				const at = clipAtCursor(this);
+				if (!at) return false;
+				if (!checking) saveFor(this, [at.clip]);
+				return true;
+			},
+		});
 		this.addCommand({ id: "go-to-person", name: "Go to a person, place or idea", callback: () => goToEntity(this) });
 		this.addCommand({
 			id: "open-original-here",
@@ -583,6 +594,11 @@ export default class ClipsPlugin extends Plugin {
 					const p = c.places.find((x) => x.path === info.file?.path) ?? c.places[0];
 					menu.addItem((i) => i.setSection("action").setTitle(p.color ? `Colour: ${this.colourLabel(p.color)}…` : "Colour…").setIcon("palette").onClick(() => recolour(this, c, p)));
 				}
+				// A highlight in a Web Clipper or app note: save it for the note you write, as For does on the phone.
+				if (c) menu.addItem((i) => i.setSection("action").setTitle("Save for a note…").setIcon("pen-line").onClick(() => saveFor(this, [c])));
+				// A note you write with highlights saved for it: gather them here.
+				const waiting = !c && info.file ? waitingHere(this, info.file.path).length : 0;
+				if (waiting) menu.addItem((i) => i.setSection("action").setTitle(`Gather ${waiting} saved for this note`).setIcon("list-plus").onClick(() => void gather(this)));
 			}),
 		);
 	}

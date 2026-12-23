@@ -9,6 +9,7 @@ import type { AnalysisInfo } from "./analysisIndex";
 import { clearFilters, filterCount, groupHits, runQuery, searchFilters, sourcesFor, splitSearch, type Clip, type Hit, type Query, type SortKey } from "./model";
 import { filterChips, filterMenu, groupMenu, sortMenu } from "./queryUi";
 import { plural } from "./text";
+import { gather, waitingHere } from "./tools";
 import { holdFocus, ListPlace, listKeys, searchKeys, viewScope } from "./vim";
 
 export const PANEL_VIEW = "clips-panel";
@@ -488,8 +489,17 @@ export class PanelView extends ItemView {
 		// The clips you already put in this note: one group at the top, folded or open as set in Settings.
 		if (usedHere.length && this.plugin.settings.panelUsed !== "hidden") this.results(body, usedHere.map((c) => ({ c })), { keyOf: () => USED });
 
-		// The note links to a person or idea an analysis has a note for: their clips, from every app, come first.
+		// What you saved for this note while you read, on the phone or here: before anything Clips guesses.
 		const shownIds = new Set<string>();
+		const saved = waitingHere(this.plugin, f.path);
+		if (saved.length) {
+			const gatherBtn = head.createEl("button", { cls: "oc-link-btn oc-analysis-btn", text: `Gather ${saved.length} saved`, attr: { type: "button", title: "Put the highlights saved for this note in, as an outline" } });
+			gatherBtn.addEventListener("click", () => void gather(this.plugin));
+			for (const c of saved) shownIds.add(c.id);
+			this.results(body, saved.map((c) => ({ c })), { keyOf: () => "Saved for this note", card: () => ({ take: true }) });
+		}
+
+		// The note links to a person or idea an analysis has a note for: their clips, from every app, come first.
 		const cache = this.app.metadataCache.getFileCache(f);
 		const seenEnt = new Set<string>();
 		for (const l of [...(cache?.links ?? []), ...(cache?.frontmatterLinks ?? [])]) {

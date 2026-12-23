@@ -103,6 +103,8 @@ export interface Settings {
 
 	/** Your own word for each highlight colour, like { yellow: "Idea" }. Wins over the Obsi apps' colour key notes. */
 	colourNames: Record<string, string>;
+	/** The notes you saved clips for lately, newest first, so Save for a note offers them first. */
+	writingRecent: string[];
 
 	query: Query;
 	/** The side bar's own filters, sort and groups. */
@@ -142,6 +144,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	panelOnStart: false,
 	vimKeys: true,
 	colourNames: {},
+	writingRecent: [],
 	query: EMPTY_QUERY,
 	panelQuery: { ...EMPTY_QUERY, sort: "fit", group: "source" },
 	showWhatsNew: true,

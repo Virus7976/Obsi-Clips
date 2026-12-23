@@ -189,3 +189,18 @@ test("search by your colour word, source and date", async () => {
 	assert.deepEqual(ids("since:2m from:breach"), ["b", "c"]);
 	assert.equal(splitSearch("since:2w x").since, 14);
 });
+
+test("Make this a clip keeps the rest of a line whose highlight is only part of it", () => {
+	const r = toClipNote(FM + "# Deep work\n\n- ==Key point== about why it matters\n\n> ==Claim==, said the author\n");
+	assert.ok(r);
+	assert.equal(r.count, 2);
+	assert.match(r.text, /^- Key point about why it matters$/m);
+	assert.match(r.text, /^> Claim, said the author$/m);
+	assert.match(r.text, /^> ==🟡Key point== \[↗\]/m);
+	assert.match(r.text, /^> ==🟡Claim== \[↗\]/m);
+});
+
+test("recolouring finds a mark with a single = in it, and never colours another one", () => {
+	assert.deepEqual(recolourLines(["We know ==x = y is true== and ==z==."], 0, 0, "x = y is true", "red"), ["We know ==🔴x = y is true== and ==z==."]);
+	assert.equal(recolourLines(["Only ==this one== here."], 0, 0, "something else entirely", "red"), null);
+});

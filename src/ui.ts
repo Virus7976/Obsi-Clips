@@ -1,5 +1,5 @@
 // Pieces shared by the screens: the clip card, the clip menu, and small pickers.
-import { recolour } from "./tools";
+import { forName, notFor, recolour, saveFor, savedFor } from "./tools";
 import { FuzzySuggestModal, Menu, Modal, Notice, Platform, SuggestModal, TFile, TFolder, setIcon, type App, type FuzzyMatch } from "obsidian";
 import type ClipsPlugin from "./main";
 import { KINDS, type Clip, type Entity, type Kind, type Place } from "./model";
@@ -308,6 +308,11 @@ export function clipMenu(plugin: ClipsPlugin, c: Clip, at: MouseEvent | { x: num
 	if (related.length) m.addItem((i) => i.setSection("open").setTitle(`Related clips (${related.length})`).setIcon("git-fork").onClick(() => new RelatedModal(plugin, c, related).open()));
 	m.addItem((i) => i.setSection("keep").setTitle(st.star ? "Unstar" : "Star").setIcon(st.star ? "star-off" : "star").onClick(() => plugin.toggleStar(c)));
 	m.addItem((i) => i.setSection("keep").setTitle("Edit tags…").setIcon("tags").onClick(() => new TagsModal(plugin, [c]).open()));
+	// The note it is saved for sits on the item itself, so the menu says it without a new badge.
+	const sf = savedFor(plugin, c);
+	const forNow = [...sf.own, ...sf.fromNote][0];
+	m.addItem((i) => i.setSection("keep").setTitle(forNow ? `For ${forName(plugin, forNow)}…` : "Save for a note…").setIcon("pen-line").onClick(() => saveFor(plugin, [c])));
+	if (sf.own.length) m.addItem((i) => i.setSection("keep").setTitle(`Not for ${forName(plugin, sf.own[0])}`).setIcon("x").onClick(() => notFor(plugin, c)));
 	m.addItem((i) => i.setSection("keep").setTitle(p.color ? `Colour: ${plugin.colourLabel(p.color)}…` : "Colour…").setIcon("palette").onClick(() => recolour(plugin, c, p)));
 	m.addItem((i) => i.setSection("keep").setTitle("Clips like this").setIcon("sparkle").onClick(() => plugin.openLibrary({ text: likeQuery(c) })));
 	m.addItem((i) => i.setSection("danger").setTitle(st.arch ? "Bring back" : "Archive").setIcon(st.arch ? "archive-restore" : "archive").onClick(() => plugin.toggleArchive(c)));

@@ -16,6 +16,11 @@ Colours
 - **Change a clip's colour**: `p` on a clip, **Colour…** in its menu or the note's right-click menu. It writes the circle the apps write. Undo is in the notice.
 
 Writing with clips
+- **Save highlights for the note you write.** On the phone, a highlight's ⋮ in ObsiTube, ObsiRead and ObsiLearn has For: pick one of your notes (the ones you picked lately come first, the last one is one tap). Here, a clip's menu, or the right-click menu on a highlight, has **Save for a note…**. It is a tag on the highlight, `#for/My-essay`, so it syncs with the vault and the tag pane lists them.
+- **Gather shows them first**, under Saved for this note, already ticked, with your note on each. Put in makes the cited outline. Once a clip is in the note it stops waiting.
+- In a note with highlights saved for it, the side bar shows them first under Saved for this note, with **Gather N saved** under the title. The note's right-click menu has it too.
+- **Notes with highlights saved for them**: a new command. Every note with highlights waiting, the latest first, with how many and from how many sources. Enter opens the note and Gather, Ctrl+Enter only opens it. A renamed note's highlights still show, by the old name.
+- A clip's menu says the note it is saved for (For My essay…), and **Not for My essay** takes it away. Undo is in the notice.
 - **Gather highlights for this note**: the clips that fit your note, grouped by source, person or idea, tag or colour. Put in makes an outline at the cursor, each clip cited the default way.
 - **Go to a person, place or idea**: search them all. Enter opens the note, Ctrl+Enter shows their clips.
 - On a clip you put in your note (a quote, an embed or a link), the right-click menu and new commands open its original, open it where it was clipped, and show where else it is used.
@@ -41,9 +46,14 @@ From the apps
 - A `.obsi` file dropped into the vault becomes a clip note with one click.
 - New command: **Save copied text as a clip**. It goes to `Obsi/Clips/Inbox.md`, with its link when the copy has one.
 
+Fixes
+- **Make this a clip** no longer drops the words after a highlight that is only part of a list item or quote (`- ==Key point== about why it matters`). Those lines keep their words; the highlight goes under Highlights.
+- **Colour…** finds a highlight with a "=" in it (`==x = y==`). When it cannot find the clip's own marks it says so and changes nothing, instead of colouring another highlight on the line.
+- Your word for a colour is not saved early by the Enter that picks a word in a Chinese, Japanese or Korean keyboard.
+
 Lighter
 - Starts faster: Clips reads only the notes that changed since last time.
-- `main.js` is smaller: 293 KB with all of the above, was 342 KB. What's new keeps the last versions; the rest is on GitHub.
+- `main.js` is smaller: 304 KB with all of the above, was 342 KB. What's new keeps the last versions; the rest is on GitHub.
 
 
 ## 1.2.1 (22 Dec 2026)
