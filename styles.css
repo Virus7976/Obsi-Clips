@@ -1186,3 +1186,6 @@ button.oc-analysis-btn { display: inline-flex; align-items: center; gap: 4px; pa
 .oc-gather-src { font-size: var(--font-ui-smaller); color: var(--text-faint); }
 .oc-gather-head.is-saved { color: var(--text-accent); }
 .oc-gather-note { font-size: var(--font-ui-smaller); color: var(--text-muted); font-style: italic; }
+.oc-gather-src:has(.oc-gather-icon) { display: flex; align-items: center; gap: 4px; }
+.oc-gather-icon { display: flex; flex: none; }
+.oc-gather-icon svg { width: 12px; height: 12px; }

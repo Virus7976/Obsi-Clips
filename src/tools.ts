@@ -1,6 +1,6 @@
 // Tools for writing with clips: colours and their words, Web Clipper notes made into clips, gathering clips for a
 // note, and acting on the clip under the cursor.
-import { FuzzySuggestModal, MarkdownView, Modal, Notice, Setting, TFile, type FuzzyMatch } from "obsidian";
+import { FuzzySuggestModal, MarkdownView, Modal, Notice, Setting, setIcon, TFile, type FuzzyMatch } from "obsidian";
 import type ClipsPlugin from "./main";
 import { APP_COLOURS, colourLabel, colourName, findColour, isKeyNote, KEY_NOTE, mergeWords, parseKeyNote, recolourLines, type ColourWords } from "./colours";
 import type { Clip, Place } from "./model";
@@ -9,6 +9,8 @@ import { ENTITY_KINDS } from "./analysis";
 import { toClipNote } from "./webclip";
 import { forTag, isForTag, noteName, rememberRecent, waitingFor, withFor, withoutFor, writingNotes, type WritingNote } from "./writing";
 import { plural } from "./text";
+import { loadItems, REL, relevance, type FindItem } from "./find";
+import { FindModal, noteContext, noteCtx, providers } from "./findModal";
 
 // ---------------------------------------------------------------------------
 // Colour words
@@ -325,38 +327,66 @@ const GATHER_BY: [GatherBy, string][] = [
 	["color", "Colour"],
 ];
 
+/** The heading a clip goes under, for one way of grouping. */
+function clipGroup(c: Clip, by: GatherBy, colour: (id: string) => string): string {
+	return by === "source" ? c.source
+		: by === "about" ? (c.analysis?.about[0]?.name ?? "Other")
+		: by === "tag" ? (c.tags[0] ? "#" + c.tags[0] : "Other")
+		: c.places[0]?.color ? colour(c.places[0].color) : "Other";
+}
+
+/** The heading another plugin's item goes under: a film quote under its film, a topic under Topics. */
+function itemGroup(it: FindItem, by: GatherBy, colour: (id: string) => string): string {
+	return by === "source" ? (it.group ?? it.source)
+		: by === "tag" ? (it.tags?.[0] ? "#" + it.tags[0] : "Other")
+		: by === "color" && it.color ? colour(it.color) : "Other";
+}
+
+/** Groups under headings, the biggest first, Other last. Each thing goes under its first group only. */
+export function groupNamed<T>(list: T[], nameOf: (x: T) => string): { name: string; clips: T[] }[] {
+	const map = new Map<string, T[]>();
+	for (const x of list) {
+		const name = nameOf(x);
+		map.set(name, [...(map.get(name) ?? []), x]);
+	}
+	return [...map.entries()].map(([name, l]) => ({ name, clips: l })).sort((a, b) => (a.name === "Other" ? 1 : b.name === "Other" ? -1 : b.clips.length - a.clips.length));
+}
+
 /** The heading each clip goes under, for one way of grouping. A clip goes under its first group only. */
 export function gatherGroups(clips: Clip[], by: GatherBy, colour: (id: string) => string): { name: string; clips: Clip[] }[] {
-	const map = new Map<string, Clip[]>();
-	for (const c of clips) {
-		const name =
-			by === "source" ? c.source
-			: by === "about" ? (c.analysis?.about[0]?.name ?? "Other")
-			: by === "tag" ? (c.tags[0] ? "#" + c.tags[0] : "Other")
-			: c.places[0]?.color ? colour(c.places[0].color) : "Other";
-		map.set(name, [...(map.get(name) ?? []), c]);
-	}
-	return [...map.entries()].map(([name, list]) => ({ name, clips: list })).sort((a, b) => (a.name === "Other" ? 1 : b.name === "Other" ? -1 : b.clips.length - a.clips.length));
+	return groupNamed(clips, (c) => clipGroup(c, by, colour));
+}
+
+/** One thing in Gather: a clip, or what another plugin answers with (a film quote from Reel, a topic). */
+interface GatherEntry {
+	id: string;
+	clip?: Clip;
+	item?: FindItem;
 }
 
 /**
  * Gather clips for this note: the clips that fit it, ticked, grouped under headings. Put in makes an outline at the
  * cursor, each clip cited the default way (a quote with its source and a link back), so you can write around them.
+ * Reel's film quotes and Spaced Writing's topics that fit the note come in too, and Find more adds anything.
  */
 export class GatherModal extends Modal {
 	private picked = new Set<string>();
 	private by: GatherBy = "source";
+	private entries: GatherEntry[];
 
 	constructor(
 		private plugin: ClipsPlugin,
 		private view: MarkdownView,
-		private clips: Clip[],
+		clips: Clip[],
 		/** The clips you saved for this note, on the phone or here: they come first, ticked. */
 		private saved: Set<string> = new Set(),
+		/** Other plugins' items that fit the note, best first. Not ticked: you pick them. */
+		extras: FindItem[] = [],
 	) {
 		super(plugin.app);
-		// You picked the saved ones already, so they are the ones ticked. With none, the best 12.
-		for (const c of saved.size ? clips.filter((x) => saved.has(x.id)) : clips.slice(0, 12)) this.picked.add(c.id);
+		this.entries = [...clips.map((c) => ({ id: c.id, clip: c })), ...extras.map((it) => ({ id: it.id, item: it }))];
+		// You picked the saved ones already, so they are the ones ticked. With none, the best 12 clips.
+		for (const e of saved.size ? this.entries.filter((x) => saved.has(x.id)) : this.entries.filter((x) => x.clip).slice(0, 12)) this.picked.add(e.id);
 		if (clips.filter((c) => c.analysis?.about.length).length > clips.length / 2) this.by = "about";
 	}
 
@@ -366,8 +396,15 @@ export class GatherModal extends Modal {
 		this.draw();
 	}
 
+	private groupOf(e: GatherEntry): string {
+		const words = this.plugin.colours.words;
+		const colour = (id: string) => colourLabel(id, words);
+		return e.clip ? clipGroup(e.clip, this.by, colour) : e.item ? itemGroup(e.item, this.by, colour) : "Other";
+	}
+
 	private draw(): void {
 		const el = this.contentEl;
+		const scroll = el.querySelector(".oc-gather-list")?.scrollTop ?? 0;
 		el.empty();
 		new Setting(el)
 			.setName("Group by")
@@ -379,44 +416,71 @@ export class GatherModal extends Modal {
 				});
 			});
 		const list = el.createDiv({ cls: "oc-gather-list" });
-		const words = this.plugin.colours.words;
-		const row = (c: Clip) => {
+		const row = (e: GatherEntry) => {
+			const c = e.clip;
+			const it = e.item;
 			const row = list.createEl("label", { cls: "oc-gather-row" });
-			if (c.places[0]?.color) row.dataset.color = c.places[0].color;
+			const color = c ? c.places[0]?.color : it?.color;
+			if (color) row.dataset.color = color;
 			const box = row.createEl("input", { attr: { type: "checkbox" } });
-			box.checked = this.picked.has(c.id);
+			box.checked = this.picked.has(e.id);
 			box.addEventListener("change", () => {
-				if (box.checked) this.picked.add(c.id);
-				else this.picked.delete(c.id);
+				if (box.checked) this.picked.add(e.id);
+				else this.picked.delete(e.id);
 				put.setText(this.putLabel());
 			});
 			const body = row.createDiv({ cls: "oc-gather-body" });
-			body.createDiv({ cls: "oc-gather-text", text: c.text.length > 220 ? c.text.slice(0, 220) + "…" : c.text });
-			if (c.places[0]?.note) body.createDiv({ cls: "oc-gather-note", text: c.places[0].note.length > 160 ? c.places[0].note.slice(0, 160) + "…" : c.places[0].note });
-			body.createDiv({ cls: "oc-gather-src", text: c.source + (c.places[0]?.where ? " · " + c.places[0].where : "") });
+			const text = c ? c.text : (it?.title ?? "");
+			body.createDiv({ cls: "oc-gather-text", text: text.length > 220 ? text.slice(0, 220) + "…" : text });
+			const note = c?.places[0]?.note ?? "";
+			if (note) body.createDiv({ cls: "oc-gather-note", text: note.length > 160 ? note.slice(0, 160) + "…" : note });
+			const src = body.createDiv({ cls: "oc-gather-src" });
+			if (it) setIcon(src.createSpan({ cls: "oc-gather-icon", attr: { "aria-label": it.kind } }), it.icon);
+			src.appendText(c ? c.source + (c.places[0]?.where ? " · " + c.places[0].where : "") : (it?.source ?? ""));
 		};
 		// What you saved for this note while reading comes first, under its own heading, in the order you saved it.
-		const saved = this.clips.filter((c) => this.saved.has(c.id));
+		const saved = this.entries.filter((e) => this.saved.has(e.id));
 		if (saved.length) {
 			list.createDiv({ cls: "oc-gather-head is-saved", text: `Saved for this note · ${saved.length}` });
-			for (const c of saved) row(c);
+			for (const e of saved) row(e);
 		}
-		for (const g of gatherGroups(this.clips.filter((c) => !this.saved.has(c.id)), this.by, (id) => colourLabel(id, words))) {
+		for (const g of groupNamed(this.entries.filter((e) => !this.saved.has(e.id)), (e) => this.groupOf(e))) {
 			list.createDiv({ cls: "oc-gather-head", text: `${g.name} · ${g.clips.length}` });
-			for (const c of g.clips) row(c);
+			for (const e of g.clips) row(e);
 		}
+		if (!this.entries.length) list.createDiv({ cls: "oc-gather-head", text: "Nothing fits this note yet. Find more adds anything you saved." });
+		list.scrollTop = scroll;
 		const foot = el.createDiv({ cls: "modal-button-container" });
+		foot.createEl("button", { text: "Find more…" }).addEventListener("click", () => this.findMore());
 		const put = foot.createEl("button", { cls: "mod-cta", text: this.putLabel() });
 		put.addEventListener("click", () => void this.put());
 		foot.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
 	}
 
+	/** Find and cite, picking for this outline: what you pick joins the list, ticked. */
+	private findMore(): void {
+		new FindModal(this.plugin, {
+			skip: new Set(this.entries.map((e) => e.id)),
+			pick: (r, clip) => {
+				if (!this.entries.some((e) => e.id === r.item.id)) this.entries.push(clip ? { id: clip.id, clip } : { id: r.item.id, item: r.item });
+				this.picked.add(r.item.id);
+				this.draw();
+			},
+		}).open();
+	}
+
+	/** "3 clips", or "3" when other plugins' things are among them. */
+	private count(ids: string[]): string {
+		const allClips = ids.every((id) => this.entries.find((e) => e.id === id)?.clip);
+		return allClips ? plural(ids.length, "clip") : ids.length.toLocaleString();
+	}
+
 	private putLabel(): string {
-		return this.picked.size ? `Put ${plural(this.picked.size, "clip")} in` : "Pick some clips";
+		return this.picked.size ? `Put ${this.count([...this.picked])} in` : "Pick some clips";
 	}
 
 	private async put(): Promise<void> {
-		const chosen = this.clips.filter((c) => this.picked.has(c.id));
+		const chosen = this.entries.filter((e) => this.picked.has(e.id));
 		if (!chosen.length) return;
 		const editor = this.view.editor;
 		const file = this.view.file;
@@ -436,13 +500,17 @@ export class GatherModal extends Modal {
 			}
 		}
 		const body = editor.getValue();
-		const words = this.plugin.colours.words;
 		const parts: string[] = [];
-		for (const g of gatherGroups(chosen, this.by, (id) => colourLabel(id, words))) {
+		const groups = groupNamed(chosen, (e) => this.groupOf(e));
+		for (const g of groups) {
 			parts.push("#".repeat(level) + " " + g.name);
-			for (const c of g.clips) {
-				const t = await wayText(this.app, c, way, file.path, s, c.places[0], "", body);
-				parts.push(t.text);
+			for (const e of g.clips) {
+				try {
+					if (e.clip) parts.push((await wayText(this.app, e.clip, way, file.path, s, e.clip.places[0], "", body)).text);
+					else if (e.item?.block) parts.push(await e.item.block(file.path, level));
+				} catch (err) {
+					console.warn("Clips: could not put one in", err);
+				}
 			}
 		}
 		const line = editor.getLine(cur.line);
@@ -450,10 +518,26 @@ export class GatherModal extends Modal {
 		const at = line.trim() ? { line: cur.line, ch: line.length } : { line: cur.line, ch: 0 };
 		editor.transaction({ changes: [{ from: at, to: at, text }] });
 		const now = Date.now();
-		for (const c of chosen) this.plugin.store.setState(c.id, { ...this.plugin.store.state(c.id), put: now });
+		for (const e of chosen) if (e.clip) this.plugin.store.setState(e.clip.id, { ...this.plugin.store.state(e.clip.id), put: now });
 		this.close();
-		new Notice(`Put ${plural(chosen.length, "clip")} in, under ${plural(new Set(gatherGroups(chosen, this.by, (id) => colourLabel(id, words)).map((g) => g.name)).size, "heading")}.`);
+		new Notice(`Put ${this.count(chosen.map((e) => e.id))} in, under ${plural(groups.length, "heading")}.`);
 	}
+}
+
+/** Other plugins' items that fit the note: saved for it, its links, its tags. Not ones already in it, nor clips. */
+async function fittingItems(plugin: ClipsPlugin, f: TFile, clipKeys: Set<string>): Promise<{ it: FindItem; rel: number }[]> {
+	const list = providers(plugin);
+	if (!list.length) return [];
+	const ctx = noteContext(plugin, f);
+	const note = noteCtx(ctx);
+	const got = await loadItems(list, ctx);
+	return got
+		.flatMap((g) => g.items)
+		.filter((it) => !!it.block && !it.here && !(it.key && clipKeys.has(it.key.replace(/#\^?/, "#").toLowerCase())))
+		.map((it) => ({ it, rel: relevance(it, note) }))
+		.filter((x) => x.rel > 0)
+		.sort((a, b) => b.rel - a.rel || (b.it.date ?? 0) - (a.it.date ?? 0))
+		.slice(0, 20);
 }
 
 /** Opens Gather for the note you write in. */
@@ -475,8 +559,12 @@ export async function gather(plugin: ClipsPlugin): Promise<void> {
 		seen.add(c.id);
 		clips.push(c);
 	}
-	if (!clips.length) return void new Notice("No clips fit this note yet. Write a few lines first, or name a book, a person or an idea.");
-	new GatherModal(plugin, view, clips.slice(0, Math.max(40, saved.length + 20)), new Set(saved.map((c) => c.id))).open();
+	const shown = clips.slice(0, Math.max(40, saved.length + 20));
+	const keys = new Set(plugin.store.clips.flatMap((c) => c.places.filter((p) => p.blockId).map((p) => `${p.path}#${p.blockId}`.toLowerCase())));
+	const extras = await fittingItems(plugin, f, keys);
+	// A film quote saved for this note on the phone is saved like a clip: first, and ticked.
+	const savedIds = new Set([...saved.map((c) => c.id), ...extras.filter((x) => x.rel >= REL.forHere / 2).map((x) => x.it.id)]);
+	new GatherModal(plugin, view, shown, savedIds, extras.map((x) => x.it)).open();
 }
 
 /** The colour a typed word stands for, for search: see findColour. */

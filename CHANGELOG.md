@@ -4,6 +4,15 @@
 
 **Clips reads the Obsi apps' analyses, ties your clips together by who and what they are about, and treats your Web Clipper highlights like the apps' own.**
 
+Find and cite
+- **Find and cite**: a new command. One search over everything you saved: your clips (from the apps and Web Clipper), your film quotes from **Reel** and your topics from **Spaced Writing**, when those plugins are on. The icon on each row says what it is.
+- What you saved for this note comes first, then what the note links to (its book, film, people and ideas), then what shares its tags. With words typed, the best match wins and closeness breaks a tie. Things already in the note go last and say so.
+- Enter cites it the way its own plugin does: a clip with your way, a film quote in Reel's style, a topic as a heading to write under. The other keys keep their meanings from Put a clip in and Insert a quote, and the keys at the bottom follow the row you are on.
+- `#tag`, `from:`, `since:7`, `color:` and `type:quote` work for all of it.
+- A highlight that is both a clip and a Reel quote shows once.
+- **Gather** adds Reel quotes and topics that fit your note, and **Find more…** adds anything you saved to the outline.
+- Nothing runs until you open it: each plugin lists what it already has. Each plugin works alone too.
+
 From the web
 - **Web Clipper highlights are clips like ObsiRead's.** In any note with the page's address in `source:`, each `==highlight==` is a clip, even one word, with a link that opens the page at its words. A highlight that runs through bold is one clip. `<mark>` highlights count, with their colour. The heading it is under is its place.
 - Web Clipper's own list of highlights reads as web clips, not as a book.
@@ -53,7 +62,7 @@ Fixes
 
 Lighter
 - Starts faster: Clips reads only the notes that changed since last time.
-- `main.js` is smaller: 304 KB with all of the above, was 342 KB. What's new keeps the last versions; the rest is on GitHub.
+- `main.js` is smaller: 317 KB with all of the above, was 342 KB. What's new keeps the last versions; the rest is on GitHub.
 
 
 ## 1.2.1 (22 Dec 2026)

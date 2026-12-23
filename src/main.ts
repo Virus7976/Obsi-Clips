@@ -23,6 +23,7 @@ import { linkToOpen, originalToOpen } from "./links";
 import { NotePicker, UsesModal } from "./ui";
 import { clipAtCursor, colourFor, ColourKeys, gather, goToEntity, isWebNote, makeClipNote, nameColours, openWriting, recolour, saveFor, waitingHere } from "./tools";
 import { colourLabel } from "./colours";
+import { openFind } from "./findModal";
 
 export default class ClipsPlugin extends Plugin {
 	data!: PluginData;
@@ -332,6 +333,7 @@ export default class ClipsPlugin extends Plugin {
 	// right-click menu, and every command can have a key in Settings > Hotkeys.
 	private addCommands() {
 		this.addCommand({ id: "put-clip", name: "Put a clip in", callback: () => this.openPicker() });
+		this.addCommand({ id: "find-and-cite", name: "Find and cite", icon: "text-search", callback: () => this.openFind() });
 		this.addCommand({ id: "open-library", name: "Open library", callback: () => this.openLibrary({}, true) });
 		this.addCommand({ id: "open-panel", name: "Search in side bar", callback: () => void this.searchPanel() });
 		// No key by default: set one in Settings > Hotkeys. Works while the cursor is in a search box.
@@ -571,6 +573,14 @@ export default class ClipsPlugin extends Plugin {
 		if (view) this.target.track(view.leaf);
 		const sel = view?.getMode() === "source" ? view.editor.getSelection().trim() : "";
 		new ClipSuggest(this, sel ? this.likeText(sel) : "").open();
+	}
+
+	/** Find and cite: clips, and what Reel and Spaced Writing answer with, in one list. */
+	openFind() {
+		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+		if (view) this.target.track(view.leaf);
+		const sel = view?.getMode() === "source" && this.store.ready ? view.editor.getSelection().trim() : "";
+		openFind(this, sel ? this.likeText(sel) : "");
 	}
 
 	private addMenus() {

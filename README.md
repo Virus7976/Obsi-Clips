@@ -60,12 +60,13 @@ None has a key at first. Set keys in **Settings → Hotkeys**: search for "Clips
 
 | Command | What it does |
 |---|---|
+| **Find and cite** | One search over everything you saved: clips, and with **Reel** and **Spaced Writing** on, film quotes and topics too. See [Find and cite](#find-and-cite). |
 | **Put a clip in** | Opens the clip picker. The clips that fit your note come first. With text selected, it searches for clips like that text and puts the clip after it. With no note open, it asks which note. |
 | **Open library** | Opens the library, or goes to it, with the cursor in its search. |
 | **Search in side bar** | Opens the side bar with the cursor in its search, even while you write in a note. Escape clears the search, and Escape again goes back to your note. The side bar tab that was there before comes back when you put a clip in. |
 | **Search deeper with AI** | With AI set up, AI looks deeper for what is in the search box of the library or side bar, and the list moves to what it finds. It has no key of its own: give it one here. |
 | **Save copied text as a clip** | Saves the text you copied as a clip in `Obsi/Clips/Inbox.md`. When the copied text ends with a web address, as a copy from a browser often does, the clip links to it. Text that is a clip already is not saved twice. |
-| **Gather highlights for this note** | Lists the clips saved for this note first (from For in the Obsi apps, or **Save for a note…** here), then the clips that fit the note you write, ticked, grouped by source, person or idea, tag or colour. **Put in** makes an outline at the cursor: a heading for each group and each clip cited the default way, so you can write around them. |
+| **Gather highlights for this note** | Lists the clips saved for this note first (from For in the Obsi apps, or **Save for a note…** here), then the clips that fit the note you write, ticked, grouped by source, person or idea, tag or colour. Reel quotes and Spaced Writing topics that fit the note are there too, and **Find more…** adds anything you saved. **Put in** makes an outline at the cursor: a heading for each group and each clip cited the default way, so you can write around them. |
 | **Notes with highlights saved for them** | Every note with highlights saved for it and not put in yet, the latest first. Enter opens the note with Gather. A highlight is saved for a note with a `#for/Note-name` tag, which the Obsi apps write and a clip's menu adds. |
 | **Go to a person, place or idea** | Search the people, places, works and ideas from the Obsi apps' analyses. Enter opens the note, and the side bar lists their clips. Ctrl+Enter shows their clips in the library. |
 | **Open the original of the clip at the cursor** | The video at the second, the web page at the words, the book at its page. |
@@ -104,6 +105,16 @@ Select some text first to find clips like it. The picker searches with its two s
 - **Enter** opens the part picker (below).
 - **Shift+Enter** puts all of the clip in at once.
 - **Ctrl+Enter** (Cmd on a Mac) copies it.
+
+### Find and cite
+
+Run **Find and cite** to search everything you saved in one list: your clips, your film quotes from **Reel** and your topics from **Spaced Writing**, when those plugins are on. The icon on each row says what it is.
+
+Before you type, what you saved for this note is on top, then what the note links to (its book, film, people and ideas), then what shares its tags. Type to search: the best match comes first, and closeness to your note breaks a tie. Things already in your note go last. `#tag`, `from:`, `since:7`, `color:` and `type:quote` (or `type:topic`) work for all of it.
+
+**Enter** cites it the way its own plugin does: a clip opens the part picker (or goes in your way), a film quote goes in Reel's style, a topic goes in as a heading to write under. The other keys keep their meanings: for a clip, Shift+Enter puts all of it in and Ctrl+Enter copies it; for a film quote, Shift+Enter cites it inline, Alt+Enter adds your note and Ctrl+Enter opens it; for a topic, Shift+Enter puts a link and Ctrl+Enter opens it. The keys at the bottom follow the row you are on.
+
+Nothing runs until you open it, and each plugin lists what it already has. For plugin makers: see `src/find.ts` for the small API.
 
 ### Pick the words and the way
 
