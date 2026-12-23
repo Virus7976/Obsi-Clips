@@ -108,7 +108,8 @@ export interface ClipState {
 	put?: number;
 }
 
-export type SortKey = "relevance" | "clipped" | "used" | "lastUsed" | "source" | "length" | "color" | "shuffle";
+/** "fit" is only for the side bar: the clips that fit the open note first. */
+export type SortKey = "fit" | "relevance" | "clipped" | "used" | "lastUsed" | "source" | "length" | "color" | "shuffle";
 export const SORTS: { id: SortKey; name: string; desc: string }[] = [
 	{ id: "relevance", name: "Best match", desc: "Closest to your search" },
 	{ id: "clipped", name: "Date clipped", desc: "Newest first" },
@@ -170,6 +171,11 @@ export const EMPTY_QUERY: Query = {
 	seed: 1,
 };
 
+/** Every filter off. Search, sort and groups stay. */
+export function clearFilters(): Partial<Query> {
+	return { kinds: [], colors: [], use: "any", saved: "any", noted: "any", since: "any", tags: [], sources: [] };
+}
+
 /** How many filters are on, not counting search, sort and groups. */
 export function filterCount(q: Query): number {
 	return (
@@ -204,6 +210,14 @@ export function splitSearch(text: string): { words: string; tags: string[]; is: 
 		else words.push(t);
 	}
 	return { words: words.join(" "), tags, is, colors, kinds };
+}
+
+/** Only the filters typed in the search (#tag, is:unused), without its words. */
+export function searchFilters(text: string): string {
+	return text
+		.split(/\s+/)
+		.filter((t) => t && !splitSearch(t).words)
+		.join(" ");
 }
 
 export interface Hit {
@@ -355,4 +369,34 @@ export function groupHits(hits: Hit[], by: GroupKey, kindName: (k: Kind) => stri
 	else if (by === "use") groups.sort((a) => (a.key === "unused" ? -1 : 1));
 	else groups.sort((a, b) => a.label.localeCompare(b.label));
 	return groups;
+}
+
+/** Letters and numbers only, with one space between words: "2026-12-22_what-i-learned" and "Breach (2007)" compare. */
+function plainName(s: string): string {
+	return s
+		.toLowerCase()
+		.replace(/\((?:19|20)\d\d\)/g, " ")
+		.replace(/[^\p{L}\p{N}]+/gu, " ")
+		.trim();
+}
+
+/**
+ * The books, films and videos a note is about: their name is in the note's name, or the note links to them.
+ * `names`: the note's name and headings. `links`: what its links point to. A name of one word must be a link or
+ * in the note's own name (the first of `names`), so a heading "Links" does not find a clip note "Links".
+ */
+export function sourcesFor(names: string[], links: string[], sources: { path: string; title: string; count: number }[], max = 3): { path: string; title: string; count: number }[] {
+	const said = names.map((n) => ` ${plainName(n)} `);
+	const linked = new Set(links.map((l) => plainName(l.split("#")[0].split("/").pop()?.replace(/\.md$/, "") ?? "")));
+	return sources
+		.map((s) => {
+			const t = plainName(s.title);
+			if (t.length < 4) return { s, n: 0 };
+			if (linked.has(t)) return { s, n: 1000 + t.length };
+			return { s, n: (t.includes(" ") ? said : said.slice(0, 1)).some((x) => x.includes(` ${t} `)) ? t.length : 0 };
+		})
+		.filter((x) => x.n > 0)
+		.sort((a, b) => b.n - a.n || b.s.count - a.s.count)
+		.slice(0, max)
+		.map((x) => x.s);
 }

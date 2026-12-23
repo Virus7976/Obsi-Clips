@@ -18,6 +18,7 @@ export const VIM_KEYS: [string, string][] = [
 	["Space  za", "Show all of the clip"],
 	["m", "The clip's menu"],
 	["n", "Show more"],
+	["f", "Filter"],
 	["d", "Search deeper with AI"],
 	["Esc", "Back to your note"],
 	["?", "This list"],
@@ -32,6 +33,8 @@ export interface KeyPlace {
 	all?: () => void;
 	/** Searches deeper with AI. False when it cannot now. */
 	deeper?: () => boolean;
+	/** Opens the Filter menu. */
+	filter?: () => void;
 	/** Runs a search that waits for a pause in typing, now. */
 	flush?: () => void;
 }
@@ -171,6 +174,11 @@ export function listKeys(at: KeyPlace): (e: KeyboardEvent) => void {
 			if (deeper) press(e, at.list, deeper, i);
 			return;
 		}
+		if (key === "f" && at.filter) {
+			e.preventDefault();
+			at.filter();
+			return;
+		}
 		if (key === "?") {
 			e.preventDefault();
 			new KeysModal(at.plugin.app).open();
@@ -179,7 +187,7 @@ export function listKeys(at: KeyPlace): (e: KeyboardEvent) => void {
 }
 
 /**
- * Ctrl+d and Ctrl+u move 5 clips. Obsidian has hotkeys on them, so they go in the view's own scope,
+ * Ctrl+d and Ctrl+u move 5 clips, and Ctrl+Enter puts one in. Obsidian has hotkeys on them, so they go in the view's own scope,
  * which Obsidian asks first while the view is active.
  */
 export function viewScope(view: ItemView, at: KeyPlace) {
@@ -195,6 +203,14 @@ export function viewScope(view: ItemView, at: KeyPlace) {
 	};
 	scope.register(["Ctrl"], "d", by(5));
 	scope.register(["Ctrl"], "u", by(-5));
+	// Ctrl+Enter on a clip puts all of it in. It is a hotkey of Obsidian too.
+	scope.register(["Mod"], "Enter", (e) => {
+		const a = activeDocument.activeElement as HTMLElement | null;
+		const clip = a && at.list.contains(a) && a.classList.contains("oc-card") ? at.plugin.store.byId.get(a.dataset.id ?? "") : undefined;
+		if (!clip || e.repeat) return true;
+		void at.plugin.putClip(clip);
+		return false;
+	});
 	view.scope = scope;
 }
 

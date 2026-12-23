@@ -207,7 +207,9 @@ function insertion(editor: Editor, t: WayText): { at: { line: number; ch: number
 	let pre = "";
 	if (before.trim()) pre = "\n\n";
 	else if (cur.line > 0 && editor.getLine(cur.line - 1).trim()) pre = "\n";
-	const post = after.trim() ? "\n\n" : "\n";
+	// Under a quote, a blank line first: words typed right under it would be part of the quote.
+	const quote = /^\s*>/.test(t.text.split("\n").pop() ?? "");
+	const post = after.trim() || quote ? "\n\n" : "\n";
 	const block = pre + t.text + post;
 	return { at: cur, text: block, after: { line: cur.line + block.split("\n").length - 1, ch: 0 } };
 }
@@ -270,8 +272,18 @@ export class Target {
 		return null;
 	}
 
+	/** Runs when you go back to the note, before it has the cursor. */
+	onBack: () => void = () => undefined;
+
 	/** Puts the cursor back in the note you were writing. */
 	backToNote() {
+		if (!this.view()) return;
+		this.onBack();
+		this.focus();
+	}
+
+	/** The cursor in the note you write in. */
+	focus() {
 		const view = this.view();
 		if (!view) return;
 		this.app.workspace.setActiveLeaf(view.leaf, { focus: true });

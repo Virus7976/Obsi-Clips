@@ -3,15 +3,24 @@ import { ItemView, MarkdownView, Menu, Platform, setIcon, TFile, type WorkspaceL
 import type ClipsPlugin from "./main";
 import { blend, Relater } from "./relate";
 import { GET_MB } from "./meaning";
-import { aiFind, clipCard, type CardOptions } from "./ui";
-import type { Clip } from "./model";
-import { fuzzyMatch, plural } from "./text";
+import { aiFind, clipCard, kindName, type CardOptions } from "./ui";
+import { clearFilters, filterCount, groupHits, runQuery, searchFilters, sourcesFor, splitSearch, type Clip, type Hit, type Query, type SortKey } from "./model";
+import { filterChips, filterMenu, groupMenu, sortMenu } from "./queryUi";
+import { plural } from "./text";
 import { holdFocus, listKeys, searchKeys, viewScope } from "./vim";
 
 export const PANEL_VIEW = "clips-panel";
 
 /** The name of the group of clips already used in the open note. */
 const USED = "Used in this note";
+/** How many clips a search or a filter draws at a time. */
+const PAGE = 60;
+
+/** One clip to show, and the words in it to mark. */
+interface Found {
+	c: Clip;
+	ranges?: CardOptions["ranges"];
+}
 
 interface GroupOptions {
 	/** The group a clip goes under. Default: its book or video. */
@@ -43,6 +52,21 @@ export class PanelView extends ItemView {
 	private shown = 0;
 	/** Find by meaning for one search: null while AI looks. */
 	private meaning: { query: string; clips: Clip[] | null } | null = null;
+	/** How many clips of a search or a filter are drawn. */
+	private page = PAGE;
+	/** The search and filters drawn last: a new one starts at the top again. */
+	private pageFor = "";
+	/** Draws that wait on the note's text now, and the place of the list before them. */
+	private drawing = 0;
+	private top = 0;
+	/** How many clips this draw has, folded and not drawn ones too. */
+	private total = 0;
+	private filterBtn!: HTMLElement;
+	private sortBtn!: HTMLElement;
+	private groupBtn!: HTMLElement;
+	private chipsEl!: HTMLElement;
+	/** Every group in the list now, for Fold all. */
+	private groupKeys = new Set<string>();
 	/** The clips that match the words of the search. AI skips them; it reads the ones close in meaning too. */
 	private wordIds = new Set<string>();
 
@@ -82,10 +106,13 @@ export class PanelView extends ItemView {
 		});
 		this.navButton(bar, "corner-down-left", "Put a clip in", () => this.plugin.openPicker());
 		this.navButton(bar, "library", "Open library", () => this.plugin.openLibrary({}, true));
+		this.filterBtn = this.navButton(bar, "list-filter", "Filter", (e) => filterMenu(this.plugin, this.q, e, () => this.changed(), (m) => this.showItems(m)));
+		this.sortBtn = this.navButton(bar, "arrow-up-down", "Sort", (e) => sortMenu(this.q, e, () => this.changed(), true));
+		this.groupBtn = this.navButton(bar, "stretch-horizontal", "Group", (e) => groupMenu(this.q, e, () => this.changed(), (fold) => this.foldAll(fold)));
 		this.navButton(bar, "layout-list", "Card look", (e) => this.lookMenu(e));
 		// Obsidian's own search box, under the buttons, as in the Search pane.
 		const search = root.createDiv({ cls: "oc-panel-search" }).createDiv({ cls: "search-input-container" });
-		this.searchEl = search.createEl("input", { attr: { type: "search", placeholder: "Search all clips", "aria-label": "Search all clips", enterkeyhint: "search", spellcheck: "false" } });
+		this.searchEl = search.createEl("input", { attr: { type: "search", placeholder: "Search clips, #tag, is:unused", "aria-label": "Search clips", enterkeyhint: "search", spellcheck: "false" } });
 		// Waits for a short pause in typing, so a big library does not redraw on every letter.
 		this.searchEl.addEventListener("input", () => {
 			window.clearTimeout(this.typeTimer);
@@ -96,9 +123,10 @@ export class PanelView extends ItemView {
 			void this.draw();
 			this.searchEl.focus();
 		});
+		this.chipsEl = root.createDiv({ cls: "oc-chips is-hidden" });
 		this.headEl = root.createDiv({ cls: "oc-panel-head" });
 		this.bodyEl = root.createDiv({ cls: "oc-panel-body" });
-		const keys = { plugin: this.plugin, list: this.bodyEl, search: this.searchEl, deeper: () => this.searchDeeper() };
+		const keys = { plugin: this.plugin, list: this.bodyEl, search: this.searchEl, deeper: () => this.searchDeeper(), filter: () => this.filterBtn.click() };
 		this.registerDomEvent(this.searchEl, "keydown", searchKeys(keys, () => {
 			this.searchEl.value = "";
 			void this.draw();
@@ -120,6 +148,68 @@ export class PanelView extends ItemView {
 		this.registerEvent(this.plugin.store.on("change", () => this.soon(200)));
 		this.registerEvent(this.plugin.store.on("state", () => this.soon(200)));
 		this.follow(this.plugin.target.file());
+	}
+
+	/** The filters, sort and groups of the side bar. The search words are in its text, and are not kept. */
+	private get q(): Query {
+		return this.plugin.settings.panelQuery;
+	}
+
+	/** The words of the search, without filters like #tag. */
+	private words(): string {
+		return splitSearch(this.searchEl?.value ?? "").words.trim();
+	}
+
+	/** The sort in use: a search goes by best match unless you picked another sort. */
+	private get sort(): SortKey {
+		const s = this.q.sort;
+		if (s !== "fit" && s !== "relevance") return s;
+		return this.words() ? "relevance" : "fit";
+	}
+
+	/** A search, a filter or a sort of all clips is on. Else the list is what fits the open note. */
+	private browsing(): boolean {
+		return !!this.searchEl.value.trim() || filterCount(this.q) > 0 || this.sort !== "fit";
+	}
+
+	/** After a filter, sort or group changed. */
+	private changed() {
+		// AI looked only at the clips the old filters let through.
+		this.meaning = null;
+		this.plugin.saveSoon();
+		void this.draw();
+	}
+
+	/** At the top of the Filter menu: what fits this note, or every clip. */
+	private showItems(m: Menu) {
+		const item = (title: string, on: boolean, sort: SortKey) =>
+			m.addItem((i) =>
+				i
+					.setTitle(title)
+					.setChecked(on)
+					.onClick(() => {
+						this.searchEl.value = "";
+						Object.assign(this.q, clearFilters(), { sort, reverse: false });
+						this.changed();
+					}),
+			);
+		item("For this note", !this.browsing(), "fit");
+		item("All clips", this.browsing() && !filterCount(this.q) && !this.searchEl.value.trim(), "clipped");
+		m.addSeparator();
+	}
+
+	/** Shows only the clips of one book, film or video. */
+	private onlySource(path: string) {
+		this.q.sources = [path];
+		this.changed();
+	}
+
+	private foldAll(fold: boolean) {
+		for (const k of this.groupKeys) {
+			if (fold) this.folded.add(k);
+			else this.folded.delete(k);
+		}
+		void this.draw();
 	}
 
 	private follow(f: TFile | null) {
@@ -162,12 +252,30 @@ export class PanelView extends ItemView {
 	async draw() {
 		if (!this.bodyEl) return;
 		const back = holdFocus(this.bodyEl);
-		await this.drawNow();
-		// The count under Search: every clip shown, from matches, meaning search and AI.
-		this.headEl.querySelector(".oc-search-count")?.setText(plural(this.bodyEl.querySelectorAll(".oc-card").length, "clip"));
+		this.q.text = this.searchEl.value.trim();
+		if (!this.drawing) this.top = this.bodyEl.scrollTop;
+		// The same list again keeps its place. A new search, filter or note starts at the top.
+		const key = JSON.stringify(this.q) + (this.browsing() ? "" : (this.file?.path ?? ""));
+		if (key !== this.pageFor) {
+			this.pageFor = key;
+			this.page = PAGE;
+			this.top = 0;
+		}
+		this.drawing++;
+		try {
+			await this.drawNow();
+		} finally {
+			this.drawing--;
+		}
+		this.bodyEl.scrollTop = this.top;
+		// The count under Search: every clip found, from matches, meaning search and AI.
+		this.headEl.querySelector(".oc-search-count")?.setText(plural(this.total, "clip"));
+		this.filterBtn.toggleClass("is-active", filterCount(this.q) > 0);
+		this.sortBtn.toggleClass("is-active", this.sort !== "fit" && this.sort !== "relevance");
+		this.groupBtn.toggleClass("is-active", this.q.group !== "source");
 		// The AI button shows only with AI set up, and is lit while AI's part is shown for this search.
 		this.deeperBtn.toggleClass("is-hidden", !this.plugin.ai.usable());
-		this.deeperBtn.toggleClass("is-active", !!this.meaning && this.meaning.query === this.searchEl.value.trim());
+		this.deeperBtn.toggleClass("is-active", !!this.meaning && this.meaning.query === this.words());
 		back();
 	}
 
@@ -178,8 +286,11 @@ export class PanelView extends ItemView {
 		const head = this.headEl;
 		head.empty();
 		body.empty();
+		this.total = 0;
+		this.groupKeys.clear();
 		const f = this.file;
-		const query = this.searchEl.value.trim();
+		const query = this.words();
+		this.drawChips();
 
 		if (this.plugin.store.needsFolders) {
 			this.empty("No clip folders yet", "Pick the folders that hold your clips.", "Set up", () => this.plugin.openSetup());
@@ -190,19 +301,25 @@ export class PanelView extends ItemView {
 			return;
 		}
 
-		// Searching shows every clip that matches, in any note.
-		if (query) {
-			const hits = store.clips
-				.filter((c) => !store.state(c.id).arch)
-				.map((c) => ({ c, m: fuzzyMatch(query, c.text + "\n" + c.source + "\n" + c.tags.map((t) => "#" + t).join(" ")) }))
-				.filter((x) => x.m)
-				.sort((a, b) => (b.m?.score ?? 0) - (a.m?.score ?? 0) || b.c.clipped - a.c.clipped)
-				.slice(0, 60);
+		// A search or a filter shows every clip that matches, from any note.
+		if (this.browsing()) {
+			const sort = this.sort;
+			let hits = runQuery(store.clips, this.plugin.data.clips, { ...this.q, sort });
+			// With filters only, the clips that fit the note you write in come first.
+			if (sort === "fit" && f) {
+				const text = await this.noteText();
+				if (gen !== this.drawGen) return;
+				hits = this.fitFirst(hits, f, text);
+			}
 			// "4 clips" under the search box, as Obsidian's Search pane says "265 results".
 			head.addClass("search-results-info");
 			head.createDiv({ cls: "search-results-result-count oc-search-count", text: plural(hits.length, "clip") });
-			this.wordIds = new Set(hits.map((h) => h.c.id));
-			this.results(body, hits.map((h) => ({ c: h.c, ranges: h.m?.ranges.filter((r) => r[1] <= h.c.text.length) })));
+			this.wordIds = new Set(hits.map((h) => h.clip.id));
+			this.browse(body, hits);
+			if (!query) {
+				if (!hits.length) this.empty("No clips match", "Try fewer filters.", "Clear filters", () => this.clearAll());
+				return;
+			}
 			// AI's finds come right after the word matches: AI read the clips close in meaning too, and judged them better.
 			const found = this.meaning?.query === query ? (this.meaning.clips ?? []).filter((c) => !this.wordIds.has(c.id)).slice(0, 40) : [];
 			if (found.length) {
@@ -212,7 +329,7 @@ export class PanelView extends ItemView {
 			// Meaning search on this device: clips close in meaning, right away, with no AI.
 			const meaning = this.plugin.meaning;
 			if (meaning.usable("search")) {
-				const pool = store.clips.filter((c) => !store.state(c.id).arch);
+				const pool = this.pool();
 				const near = meaning.near(query, pool, new Set([...this.wordIds, ...found.map((c) => c.id)]), 40);
 				if (near.length) {
 					body.createDiv({ cls: "oc-divider", text: "Close in meaning" });
@@ -247,6 +364,7 @@ export class PanelView extends ItemView {
 			return;
 		}
 
+		head.removeClass("search-results-info");
 		// A clip note: its clips, with how often each is used.
 		const own = store.byPath.get(f.path);
 		if (own?.length) {
@@ -278,19 +396,12 @@ export class PanelView extends ItemView {
 		const text = await this.noteText();
 		if (gen !== this.drawGen) return;
 		if (this.file !== f) return;
-		const cache = this.app.metadataCache.getFileCache(f);
-		const tags = [...(cache?.tags ?? []).map((t) => t.tag.slice(1)), ...toList(cache?.frontmatter?.tags), ...toList(cache?.frontmatter?.topics)];
 		const usedHere = store.clips.filter((c) => c.uses.some((u) => u.path === f.path));
 		const skip = new Set(usedHere.map((c) => c.id));
 		for (const c of store.clips) if (store.state(c.id).arch) skip.add(c.id);
-		const ranked = this.relaterNow().rank(f.basename + "\n" + f.basename + "\n" + text, tags, [], skip, this.plugin.settings.panelCount + 10);
-		let order = ranked;
-		// Meaning search on this device: clips close in meaning join the clips that share words.
-		const byMeaning = this.plugin.meaning.usable("sidebar") && text.trim().split(/\s+/).length >= 5;
-		if (byMeaning) {
-			const near = this.plugin.meaning.near(f.basename + ". " + text, store.clips, skip, this.plugin.settings.panelCount + 10, 1024);
-			order = blend(ranked, near.map((n) => n.clip.id));
-		}
+		const fits = this.fitting(f, text, store.clips, skip, this.plugin.settings.panelCount + 10);
+		const { ranked, byMeaning } = fits;
+		let order = fits.order;
 		if (!byMeaning && this.picks && this.picksFor === f.path) {
 			const pickSet = new Set(this.picks);
 			order = [...this.picks.map((id) => ranked.find((r) => r.id === id)).filter((r): r is (typeof ranked)[number] => !!r), ...ranked.filter((r) => !pickSet.has(r.id))];
@@ -332,54 +443,174 @@ export class PanelView extends ItemView {
 		}
 	}
 
+	/** The clips that fit a note, best first: they share words with it, or are close in meaning. */
+	private fitting(f: TFile, text: string, pool: Clip[], skip: Set<string>, limit: number) {
+		const cache = this.app.metadataCache.getFileCache(f);
+		const tags = [...(cache?.tags ?? []).map((t) => t.tag.slice(1)), ...toList(cache?.frontmatter?.tags), ...toList(cache?.frontmatter?.topics)];
+		const ranked = this.relaterNow().rank(f.basename + "\n" + f.basename + "\n" + text, tags, [], skip, limit);
+		// Meaning search on this device: clips close in meaning join the clips that share words.
+		const byMeaning = this.plugin.meaning.usable("sidebar") && text.trim().split(/\s+/).length >= 5;
+		const near = byMeaning ? this.plugin.meaning.near(f.basename + ". " + text, pool, skip, limit, 1024) : [];
+		return { ranked, byMeaning, order: byMeaning ? blend(ranked, near.map((n) => n.clip.id)) : ranked };
+	}
+
+	/** The clips that fit the note first. The rest after them: one book or film in its own order, else the newest first. */
+	private fitFirst(hits: Hit[], f: TFile, text: string): Hit[] {
+		const ids = new Set(hits.map((h) => h.clip.id));
+		const skip = new Set(this.plugin.store.clips.filter((c) => !ids.has(c.id)).map((c) => c.id));
+		const rank = new Map(this.fitting(f, text, hits.map((h) => h.clip), skip, hits.length).order.map((r, i) => [r.id, i]));
+		const one = this.q.sources.length === 1 ? this.q.sources[0] : "";
+		const line = (h: Hit) => (one ? this.plugin.store.place(h.clip, one).line : 0);
+		// One change of order turns the whole list around, as in the library.
+		const way = this.q.reverse ? -1 : 1;
+		return [...hits].sort((a, b) => way * ((rank.get(a.clip.id) ?? Infinity) === (rank.get(b.clip.id) ?? Infinity) ? line(a) - line(b) || b.clip.clipped - a.clip.clipped : (rank.get(a.clip.id) ?? 1e9) - (rank.get(b.clip.id) ?? 1e9)));
+	}
+
+	/** The clips the filters let through, for meaning search and AI. */
+	private pool(): Clip[] {
+		return runQuery(this.plugin.store.clips, this.plugin.data.clips, { ...this.q, text: searchFilters(this.q.text), sort: "clipped" }).map((h) => h.clip);
+	}
+
+	private clearAll() {
+		this.searchEl.value = "";
+		Object.assign(this.q, clearFilters());
+		this.changed();
+	}
+
+	/** The filters that are on. With none, the books and films this note is about: one click shows only their clips. */
+	private drawChips() {
+		filterChips(this.plugin, this.chipsEl, this.q, () => this.changed());
+		const f = this.file;
+		if (!f || filterCount(this.q) || this.searchEl.value.trim() || !this.plugin.store.ready || this.plugin.store.byPath.get(f.path)?.length) return;
+		const cache = this.app.metadataCache.getFileCache(f);
+		const links = [...(cache?.links ?? []), ...(cache?.frontmatterLinks ?? [])].map((l) => l.link);
+		const ideas = sourcesFor([f.basename, ...(cache?.headings ?? []).map((h) => h.heading)], links, this.plugin.store.allSources());
+		for (const s of ideas) {
+			const pill = this.chipsEl.createDiv({ cls: "multi-select-pill oc-pill is-idea", attr: { role: "button", tabindex: "0", "aria-label": `Only clips from ${s.title}` } });
+			pill.createDiv({ cls: "multi-select-pill-content", text: `${s.title} · ${s.count}` });
+			pill.addEventListener("click", () => this.onlySource(s.path));
+			pill.addEventListener("keydown", (e) => {
+				if (e.key !== "Enter" && e.key !== " ") return;
+				e.preventDefault();
+				pill.click();
+			});
+		}
+		this.chipsEl.toggleClass("is-hidden", !this.chipsEl.childElementCount);
+	}
+
+	/** The clips of a search or a filter, in the groups you picked, a page at a time. */
+	private browse(body: HTMLElement, hits: Hit[]) {
+		let left = this.page;
+		this.total += hits.length;
+		for (const g of this.groups(hits)) {
+			if (left <= 0) {
+				this.groupKeys.add(g.key);
+				continue;
+			}
+			const items = g.hits.map((h) => ({ c: h.clip, ranges: h.ranges }));
+			const drawn = this.drawGroup(body, g.key, g.label, items, {}, left);
+			left -= drawn;
+		}
+		if (left > 0 || hits.length <= this.page) return;
+		const more = body.createEl("button", { cls: "oc-link-btn oc-more", text: "Show more", attr: { type: "button" } });
+		more.addEventListener("click", () => {
+			this.page += PAGE;
+			void this.draw();
+		});
+	}
+
+	/** Hits in groups. By best match or fit, the group with the best clip is first; else in the group's own order. */
+	private groups(hits: Hit[]) {
+		const groups = groupHits(hits, this.q.group, kindName);
+		if (this.sort !== "fit" && this.sort !== "relevance") return groups;
+		const at = new Map(hits.map((h, i) => [h, i]));
+		return groups.sort((a, b) => (at.get(a.hits[0]) ?? 0) - (at.get(b.hits[0]) ?? 0));
+	}
+
 	/**
 	 * Search results as Obsidian's Search pane shows them: under the name of each book or video, with an arrow to
 	 * fold it and a count, and its clips in a box below. In the order found: the best group first.
 	 */
-	private results(body: HTMLElement, list: { c: Clip; ranges?: CardOptions["ranges"] }[], o: GroupOptions = {}) {
-		// Words a clip found by meaning or AI is shown around: the search, then AI's other words for it.
-		const query = this.searchEl.value.trim();
-		const focus = query ? [...query.split(/\s+/), ...this.plugin.ai.knownWords(query)] : undefined;
-		const keyOf = o.keyOf ?? ((c: Clip) => c.source || "—");
-		const groups = new Map<string, typeof list>();
+	private results(body: HTMLElement, list: Found[], o: GroupOptions = {}) {
+		this.total += list.length;
+		const { keyOf } = o;
+		if (!keyOf) {
+			const ranges = new Map(list.map((x) => [x.c.id, x.ranges ?? []]));
+			for (const g of this.groups(list.map((x) => ({ clip: x.c, score: 0, ranges: ranges.get(x.c.id) ?? [] })))) this.drawGroup(body, g.key, g.label, g.hits.map((h) => ({ c: h.clip, ranges: h.ranges })), o);
+			return;
+		}
+		const groups = new Map<string, Found[]>();
 		for (const x of list) {
 			const key = keyOf(x.c);
 			if (!groups.has(key)) groups.set(key, []);
 			groups.get(key)?.push(x);
 		}
-		for (const [source, items] of groups) {
-			const shut = this.folded.has(source);
-			const group = body.createDiv({ cls: "search-result tree-item oc-result" + (shut ? " is-collapsed" : "") });
-			const title = group.createDiv({ cls: "search-result-file-title tree-item-self is-clickable", attr: { role: "button", tabindex: "0", "aria-expanded": String(!shut) } });
-			const arrow = title.createDiv({ cls: "tree-item-icon collapse-icon" + (shut ? " is-collapsed" : "") });
-			setIcon(arrow, "right-triangle");
-			title.createDiv({ cls: "tree-item-inner", text: source });
-			title.createDiv({ cls: "tree-item-flair-outer" }).createSpan({ cls: "tree-item-flair", text: String(items.length) });
-			// Folds in place, with no redraw, so the keyboard cursor stays on the group.
-			title.addEventListener("click", () => {
-				const fold = !this.folded.has(source);
-				if (fold) this.folded.add(source);
-				else this.folded.delete(source);
-				group.toggleClass("is-collapsed", fold);
-				arrow.toggleClass("is-collapsed", fold);
-				title.setAttr("aria-expanded", String(!fold));
-			});
-			// Enter or Space folds, as in Obsidian's own tree; left folds and right opens.
-			title.addEventListener("keydown", (e) => {
-				const fold = this.folded.has(source);
-				if (e.key === "Enter" || e.key === " " || (e.key === "ArrowLeft" && !fold) || (e.key === "ArrowRight" && fold)) {
-					e.preventDefault();
-					title.click();
-				}
-			});
-			const matches = group.createDiv({ cls: "search-result-file-matches" });
-			for (const x of items) {
-				const card = clipCard(matches, this.plugin, x.c, { ...this.look(), here: true, ranges: x.ranges, focus, onOpen: () => this.plugin.pickPart(x.c), ...o.card?.(x.c) });
+		for (const [key, items] of groups) this.drawGroup(body, key, key, items, o);
+	}
+
+	/** One group: its name with an arrow and a count, and its clips. Gives how many clips were drawn, at most `max`. */
+	private drawGroup(body: HTMLElement, key: string, label: string, items: Found[], o: GroupOptions, max = Infinity): number {
+		// Words a clip found by meaning or AI is shown around: the search, then AI's other words for it.
+		const query = this.words();
+		const focus = query ? [...query.split(/\s+/), ...this.plugin.ai.knownWords(query)] : undefined;
+		const show = items.slice(0, max);
+		// Under its own book or film, a clip does not say it again.
+		const here = !!o.keyOf || this.q.group === "source";
+		const cards = (into: HTMLElement) => {
+			for (const x of show) {
+				const card = clipCard(into, this.plugin, x.c, { ...this.look(), here, ranges: x.ranges, focus, onOpen: () => this.plugin.pickPart(x.c), ...o.card?.(x.c) });
 				card.addClass("search-result-file-match");
 				// The matched words in Obsidian's own highlight.
 				card.querySelectorAll(".oc-hit").forEach((h) => h.addClass("search-result-file-matched-text"));
 			}
+		};
+		const shut = !!label && this.folded.has(key);
+		const group = body.createDiv({ cls: "search-result tree-item oc-result" + (shut ? " is-collapsed" : "") });
+		if (!label) {
+			cards(group.createDiv({ cls: "search-result-file-matches" }));
+			return show.length;
 		}
+		this.groupKeys.add(key);
+		const title = group.createDiv({ cls: "search-result-file-title tree-item-self is-clickable", attr: { role: "button", tabindex: "0", "aria-expanded": String(!shut) } });
+		const arrow = title.createDiv({ cls: "tree-item-icon collapse-icon" + (shut ? " is-collapsed" : "") });
+		setIcon(arrow, "right-triangle");
+		title.createDiv({ cls: "tree-item-inner", text: label });
+		title.createDiv({ cls: "tree-item-flair-outer" }).createSpan({ cls: "tree-item-flair", text: String(items.length) });
+		const matches = group.createDiv({ cls: "search-result-file-matches" });
+		// The clips of a folded group are made when it opens.
+		let made = !shut;
+		if (made) cards(matches);
+		// Folds in place, with no redraw, so the keyboard cursor stays on the group.
+		title.addEventListener("click", () => {
+			const fold = !this.folded.has(key);
+			if (fold) this.folded.add(key);
+			else this.folded.delete(key);
+			if (!fold && !made) {
+				made = true;
+				cards(matches);
+			}
+			group.toggleClass("is-collapsed", fold);
+			arrow.toggleClass("is-collapsed", fold);
+			title.setAttr("aria-expanded", String(!fold));
+		});
+		// Enter or Space folds, as in Obsidian's own tree; left folds and right opens.
+		title.addEventListener("keydown", (e) => {
+			const fold = this.folded.has(key);
+			if (e.key === "Enter" || e.key === " " || (e.key === "ArrowLeft" && !fold) || (e.key === "ArrowRight" && fold)) {
+				e.preventDefault();
+				title.click();
+			}
+		});
+		const from = items[0].c.places[0]?.path;
+		if (!o.keyOf && this.q.group === "source" && from)
+			title.addEventListener("contextmenu", (e) => {
+				e.preventDefault();
+				const m = new Menu();
+				m.addItem((i) => i.setTitle("Only clips from this one").setIcon("list-filter").onClick(() => this.onlySource(from)));
+				m.addItem((i) => i.setTitle("Open its note").setIcon("file-text").onClick(() => void this.plugin.openPlace(items[0].c)));
+				m.showAtMouseEvent(e);
+			});
+		return shut ? 0 : show.length;
 	}
 
 	/** An icon button in the top row, as Obsidian makes them above the file list. */
@@ -436,7 +667,7 @@ export class PanelView extends ItemView {
 
 	/** Something is typed in the search box. */
 	hasSearch(): boolean {
-		return !!this.searchEl?.value.trim();
+		return !!this.words();
 	}
 
 	/**
@@ -444,7 +675,7 @@ export class PanelView extends ItemView {
 	 * AI fills, so there is no scrolling down. False when there is no search, no AI, or AI has looked already.
 	 */
 	searchDeeper(): boolean {
-		const query = this.searchEl?.value.trim();
+		const query = this.words();
 		if (!query || !this.plugin.ai.usable()) return false;
 		if (this.meaning?.query === query) {
 			this.showAi();
@@ -463,9 +694,7 @@ export class PanelView extends ItemView {
 		this.meaning = { query, clips: null };
 		await this.draw();
 		if (jump) this.showAi();
-		const store = this.plugin.store;
-		const pool = store.clips.filter((c) => !store.state(c.id).arch);
-		const clips = await aiFind(this.plugin, query, pool, new Set(this.wordIds));
+		const clips = await aiFind(this.plugin, query, this.pool(), new Set(this.wordIds));
 		if (this.meaning?.query !== query) return;
 		this.meaning = { query, clips: clips ?? [] };
 		await this.draw();

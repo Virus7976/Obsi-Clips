@@ -221,7 +221,7 @@
 	height: auto;
 	padding: 4px 0 8px;
 	background: var(--background-primary);
-	box-shadow: none;
+	box-shadow: 0 0 0 1px var(--background-primary);
 	border: none;
 	border-radius: 0;
 	font-size: var(--font-ui-medium);
@@ -231,7 +231,9 @@
 	text-align: left;
 	justify-content: flex-start;
 	position: sticky;
-	top: calc(var(--size-4-2) * -1);
+	/* As wide as the list: a narrower one covers only part of the first clip under it. */
+	width: 100%;
+	top: calc(var(--size-4-3) * -1);
 	z-index: 1;
 	flex: none;
 }
@@ -1100,3 +1102,12 @@ a.oc-ai-keylink.is-hidden { display: none; }
 /* Once something is picked, what stays out is quieter, as in the list. */
 .oc-pick .oc-pick-viewer:has(.is-picked) .oc-pick-mark:not(.is-picked) { color: var(--text-muted); }
 .is-mobile .oc-pick .oc-pick-viewer { display: none; }
+
+/* Side bar: the filters that are on, and the book or film this note is about. */
+.oc-panel > .oc-chips { flex: none; margin: 0; max-width: none; padding: 0 var(--size-4-2) var(--size-4-1); }
+.oc-panel .oc-pill { max-width: 100%; font-size: var(--font-ui-smaller); }
+.oc-panel button.oc-chip-clear, .oc-library button.oc-chip-clear { background: none; box-shadow: none; color: var(--text-accent); font-weight: var(--font-normal); }
+.oc-panel .oc-pill .multi-select-pill-content { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-panel .oc-pill.is-idea { background: transparent; color: var(--text-muted); border: 1px dashed var(--background-modifier-border-hover); }
+.oc-panel .oc-pill.is-idea:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.is-mobile.oc-panel .oc-pill { min-height: 36px; }

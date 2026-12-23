@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QuoteMatcher, nearCopies } from "../src/match";
 import { Relater } from "../src/relate";
-import { EMPTY_QUERY, groupHits, runQuery, splitSearch, type Clip, type ClipState } from "../src/model";
+import { clearFilters, EMPTY_QUERY, filterCount, groupHits, runQuery, searchFilters, sourcesFor, splitSearch, type Clip, type ClipState } from "../src/model";
 import { clipAround, fuzzyMatch, hashId, keywords, normalize } from "../src/text";
 
 const DAY = 86400000;
@@ -121,4 +121,28 @@ test("a long clip is cut at the part with a topic word, not only at its start", 
 	assert.ok(clipAround(t, 110, ["general"]).startsWith("It follows"));
 	assert.ok(clipAround(t, 110, ["banana"]).startsWith("It follows"));
 	assert.equal(clipAround("Short one.", 110, ["short"]), "Short one.");
+});
+
+test("sourcesFor: the film or book a note is about", () => {
+	const s = (title: string, count = 1) => ({ path: `Obsi/${title}.md`, title, count });
+	const all = [s("Breach", 23), s("Links"), s("A System for Writing"), s("Fury (2014)"), s("Job")];
+	const find = (names: string[], links: string[] = []) => sourcesFor(names, links, all).map((x) => x.title);
+	assert.deepEqual(find(["2026-12-22_analysis_what-i-learned-from-breach_v1", "Definition", "Links"]), ["Breach"]);
+	assert.deepEqual(find(["2026-12-22"], ["Movies/Breach (2007)#Notes"]), ["Breach"]);
+	assert.deepEqual(find(["Today", "Why a system for writing works"]), ["A System for Writing"]);
+	assert.deepEqual(find(["breaches of trust", "Do your job"]), []);
+	assert.deepEqual(find(["fury and breach"], ["Fury (2014)"]), ["Fury (2014)", "Breach"]);
+	assert.deepEqual(find([""]), []);
+});
+
+test("searchFilters and clearFilters: only the filters, and none of them", () => {
+	assert.equal(searchFilters("do your job #movie is:unused"), "#movie is:unused");
+	assert.equal(searchFilters("do your job"), "");
+	const q = { ...EMPTY_QUERY, text: "x", sort: "fit" as const, kinds: ["film" as const], use: "unused" as const, sources: ["a.md"] };
+	assert.equal(filterCount(q), 3);
+	const none = { ...q, ...clearFilters() };
+	assert.equal(filterCount(none), 0);
+	assert.equal(none.sort, "fit");
+	// "Fits this note" is made in the side bar: here it is newest first.
+	assert.deepEqual(runQuery([clip("a", "one two three"), clip("b", "four five six", { clipped: NOW })], {}, { ...none, text: "" }, NOW).map((h) => h.clip.id), ["b", "a"]);
 });

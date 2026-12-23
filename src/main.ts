@@ -58,7 +58,12 @@ export default class ClipsPlugin extends Plugin {
 		this.addCommands();
 		this.addMenus();
 
-		this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => this.target.track(leaf)));
+		this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => {
+			this.target.track(leaf);
+			// You went back to the note by yourself: Clips stays where it is.
+			if (leaf?.view instanceof MarkdownView) this.under = null;
+		}));
+		this.target.onBack = () => void this.backUnder(this.under);
 		this.registerEvent(this.app.vault.on("modify", (f) => f instanceof TFile && f.extension === "md" && this.store.noteChanged(f.path)));
 		this.registerEvent(this.app.vault.on("create", (f) => f instanceof TFile && f.extension === "md" && this.store.noteChanged(f.path)));
 		this.registerEvent(this.app.vault.on("delete", (f) => f instanceof TFile && this.store.noteDeleted(f.path)));
@@ -392,9 +397,43 @@ export default class ClipsPlugin extends Plugin {
 		new Notice("Meaning search is removed from this device.");
 	}
 
-	/** Opens the side bar with the cursor in its search. Escape there goes back to the note. */
+	/** The side bar tab that was up before the command put Clips over it. */
+	private under: WorkspaceLeaf | null = null;
+
+	/** The tabs you can see in the right side bar now. */
+	private shownRight(): WorkspaceLeaf[] {
+		const out: WorkspaceLeaf[] = [];
+		const ws = this.app.workspace;
+		ws.iterateAllLeaves((l) => {
+			if (l.getRoot() === ws.rightSplit && l.view.containerEl.isShown()) out.push(l);
+		});
+		return out;
+	}
+
+	/** Back to the side bar tab that was up before Clips, with the cursor in your note. */
+	private async backUnder(leaf: WorkspaceLeaf | null) {
+		this.under = null;
+		if (!leaf) return;
+		let there = false;
+		this.app.workspace.iterateAllLeaves((l) => {
+			if (l === leaf) there = true;
+		});
+		if (!there) return;
+		await this.app.workspace.revealLeaf(leaf);
+		this.target.focus();
+	}
+
+	/**
+	 * Opens the side bar with the cursor in its search. Escape there goes back to the note. When Clips came over
+	 * another side bar tab, that tab comes back after you put a clip in, or press Escape.
+	 */
 	async searchPanel() {
+		const before = Platform.isMobile ? [] : this.shownRight();
 		await this.openPanel(true);
+		const mine = this.app.workspace.getLeavesOfType(PANEL_VIEW)[0];
+		const over = before.find((l) => l !== mine && l.parent === mine?.parent);
+		if (over) this.under = over;
+		else if (!before.includes(mine)) this.under = null;
 		const view = this.app.workspace.getLeavesOfType(PANEL_VIEW)[0]?.view;
 		if (view instanceof PanelView) view.focusSearch();
 	}
@@ -442,11 +481,14 @@ export default class ClipsPlugin extends Plugin {
 			this.putInOther(c, way, place, part);
 			return false;
 		}
+		// Read first: putting the clip in makes the note active, and that forgets it.
+		const under = this.under;
 		try {
 			const ok = await this.target.put(c, wayById(this.settings, way), this.settings, place, part);
 			if (ok) {
 				this.store.setState(c.id, { ...this.store.state(c.id), put: Date.now() });
 				new Notice("Clip put in " + (this.target.file()?.basename ?? "the note"));
+				await this.backUnder(under);
 			}
 			return ok;
 		} catch (e) {

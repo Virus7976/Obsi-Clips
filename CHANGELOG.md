@@ -1,5 +1,27 @@
 # What's new
 
+## 1.2.0 (22 Dec 2026)
+
+**The side bar does all the library does.**
+
+Side bar
+- **Filter, Sort and Group** are at the top of the side bar, with the same choices as the library: type, colour, used or not, starred, my note, date, tags and sources.
+- **The book or film your note is about is one click away.** When the note's name or a link in it names a source, a pill like "Breach · 23" shows. Click it to see only those clips.
+- With a filter on, the clips that fit your note come first. Pick another order in Sort.
+- The search takes filters too, as in the library: `#movie`, `is:unused`, `type:film`.
+- Right-click the name of a book or film for **Only clips from this one**.
+- Filter → **For this note** and **All clips** switch between the two lists.
+- The key `f` opens Filter, in the side bar and the library.
+
+Grab a clip and go back
+- **Search in side bar** brings back the side bar tab that was there before, once you put the clip in or press Escape.
+- After a quote, the cursor is under a blank line, so what you type next is not part of the quote.
+- **Ctrl+Enter** on a clip works. Obsidian's own hotkey took it before.
+
+Fixed
+- The side bar list keeps its place when it draws again. It went to the top before.
+- In the library, the name of a group no longer covers part of the first clip as you scroll.
+
 ## 1.1.1 (20 Dec 2026)
 
 **Clips shows the rest of the Obsi family.**

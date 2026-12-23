@@ -102,6 +102,8 @@ export interface Settings {
 	vimKeys: boolean;
 
 	query: Query;
+	/** The side bar's own filters, sort and groups. */
+	panelQuery: Query;
 	showWhatsNew: boolean;
 	ai: AiSettings;
 	index: IndexSettings;
@@ -137,6 +139,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	panelOnStart: false,
 	vimKeys: true,
 	query: EMPTY_QUERY,
+	panelQuery: { ...EMPTY_QUERY, sort: "fit", group: "source" },
 	showWhatsNew: true,
 	ai: {
 		on: false,
@@ -218,7 +221,7 @@ const CHOICES: Record<string, readonly string[]> = {
 	depth: ["all", "likely"],
 	tags: ["tap", "auto"],
 	near: ["close", "some", "loose"],
-	sort: ["relevance", "clipped", "used", "lastUsed", "source", "length", "color", "shuffle"],
+	sort: ["fit", "relevance", "clipped", "used", "lastUsed", "source", "length", "color", "shuffle"],
 	group: ["none", "source", "kind", "tag", "month", "color", "use"],
 	use: ["any", "unused", "used", "often"],
 	saved: ["any", "starred", "archived"],

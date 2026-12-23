@@ -62,7 +62,7 @@ Four commands, so they are easy to put on keys. Set keys in **Settings → Hotke
 |---|---|
 | **Put a clip in** | Opens the clip picker. The clips that fit your note come first. With text selected, it searches for clips like that text and puts the clip after it. With no note open, it asks which note. |
 | **Open library** | Opens the library, or goes to it, with the cursor in its search. |
-| **Search in side bar** | Opens the side bar with the cursor in its search, even while you write in a note. Escape clears the search, and Escape again goes back to your note. |
+| **Search in side bar** | Opens the side bar with the cursor in its search, even while you write in a note. Escape clears the search, and Escape again goes back to your note. The side bar tab that was there before comes back when you put a clip in. |
 | **Search deeper with AI** | With AI set up, AI looks deeper for what is in the search box of the library or side bar, and the list moves to what it finds. It has no key of its own: give it one here. |
 
 Everything else is in the library's **⋯** menu, the right-click menu in a note, and Settings.
@@ -77,7 +77,9 @@ Pick the look in **Settings → Clips → Side bar → Look**: **Calm** (two lin
 
 - Tap the arrow to put a clip in at the cursor.
 - On desktop, drag a clip into the note.
-- Type in the search box to look through all clips.
+- Type in the search box to look through all clips. It takes `#tag`, `is:unused` and `type:film` too.
+- **Filter**, **Sort** and **Group** at the top have the same choices as the library. With a filter on, the clips that fit your note come first.
+- When the note's name or a link in it names a book or film, a pill like "Breach · 23" shows. Click it to see only those clips.
 
 When the open note is a clip note (a book, video or article), the side bar shows the clips in that note instead.
 
@@ -185,6 +187,7 @@ Use Clips without the mouse, in the side bar and the library. On by default. Tur
 | `Space` `za` | Show all of the clip |
 | `m` | The clip's menu |
 | `n` | Show more |
+| `f` | Filter |
 | `d` | Search deeper with AI |
 | `Esc` | In search: go to the first clip. On a clip: back to your note |
 | `?` | The list of keys |
