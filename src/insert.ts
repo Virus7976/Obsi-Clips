@@ -5,6 +5,7 @@ import { webLink } from "./links";
 import type { Settings } from "./settings";
 import { parseClips } from "./parse";
 import { normalize } from "./text";
+import { safeSpot } from "./safeSpot";
 import { addFootnote, appendText, eolOf, fillTemplate, nextFootnote, pageOf, placeText, PRESET_WAYS, timeOf, usesField, type Way } from "./ways";
 /** The link to the place in the original (the video moment, the page), when there is one. */
 export function originalLink(p: Place, c: Clip): string {
@@ -196,12 +197,22 @@ export async function ensureBlockId(app: App, p: Place, text = ""): Promise<stri
 	return id;
 }
 
+/** `at`, or the spot out of the frontmatter or code block it is in: where text may go (see safeSpot). */
+export function safeCursor(editor: Editor, at: { line: number; ch: number }): { line: number; ch: number } {
+	const lines: string[] = [];
+	for (let i = 0; i < editor.lineCount(); i++) lines.push(editor.getLine(i));
+	return safeSpot(lines, at.line) ?? at;
+}
+
 /** Where and what to insert for a way's text at the cursor, and where the cursor goes after it. */
 function insertion(editor: Editor, t: WayText): { at: { line: number; ch: number }; text: string; after: { line: number; ch: number } } {
-	// After a selection, never over it: the selection may be what the clip was searched by.
-	const cur = editor.getCursor("to");
+	// After a selection, never over it: the selection may be what the clip was searched by. Never in the
+	// frontmatter or a code block either; moved out of one, it goes on lines of its own.
+	const to = editor.getCursor("to");
+	const cur = safeCursor(editor, to);
+	const moved = cur !== to;
 	const line = editor.getLine(cur.line);
-	const p = placeText(t.text, t.inline, line.slice(0, cur.ch), line.slice(cur.ch), cur.line > 0 ? editor.getLine(cur.line - 1) : "");
+	const p = placeText(t.text, t.inline && !moved, line.slice(0, cur.ch), line.slice(cur.ch), cur.line > 0 ? editor.getLine(cur.line - 1) : "");
 	const lines = p.text.slice(0, p.cursor).split("\n");
 	return { at: cur, text: p.text, after: { line: cur.line + lines.length - 1, ch: (lines.length > 1 ? 0 : cur.ch) + (lines.pop() ?? "").length } };
 }

@@ -7,6 +7,7 @@ import { EMPTY_QUERY, queryCtx, runQuery, splitSearch, type Clip } from "./model
 import { clip as cut } from "./text";
 import { kindIcon, kindName, markText, usedLabel } from "./ui";
 import { forTag, isFor } from "./writing";
+import { rowMenu } from "./rowMenu";
 
 /** The note you write in, as plain data for other plugins and for ranking. */
 export function noteContext(plugin: ClipsPlugin, f: TFile | null): FindContext {
@@ -56,7 +57,7 @@ export function clipKeys(plugin: ClipsPlugin): Partial<Record<FindMode, string>>
 	return { enter: plugin.settings.enterPicks ? "pick words" : "put in", shift: "put all in", mod: "copy" };
 }
 
-type Chooser = { values?: Row[]; selectedItem?: number; setSelectedItem?: (i: number, e?: unknown) => void };
+type Chooser = { values?: Row[]; selectedItem?: number; setSelectedItem?: (i: number, e?: unknown) => void; suggestions?: HTMLElement[] };
 
 export class FindModal extends SuggestModal<Row> {
 	private view: MarkdownView | null;
@@ -66,6 +67,8 @@ export class FindModal extends SuggestModal<Row> {
 	private others: Row[] = [];
 	private keysFor = new Map<string, Partial<Record<FindMode, string>>>();
 	private shownKeys = "";
+	/** You moved off the first row (keys or pointer) since you last typed: a refresh keeps your row. */
+	private moved = false;
 
 	constructor(
 		private plugin: ClipsPlugin,
@@ -127,6 +130,13 @@ export class FindModal extends SuggestModal<Row> {
 				this.showKeys(chooser.values?.[chooser.selectedItem ?? 0]);
 			};
 		}
+		this.inputEl.addEventListener("input", (e) => {
+			if (e.isTrusted) this.moved = false;
+		});
+		this.inputEl.addEventListener("keydown", (e) => {
+			if (e.key === "ArrowDown" || e.key === "ArrowUp" || ((e.ctrlKey || e.metaKey) && (e.key === "j" || e.key === "k" || e.key === "n" || e.key === "p"))) this.moved = true;
+		});
+		this.resultContainerEl.addEventListener("pointermove", () => (this.moved = true));
 		if (this.opts.initial) {
 			this.inputEl.value = this.opts.initial;
 			this.inputEl.select();
@@ -134,8 +144,20 @@ export class FindModal extends SuggestModal<Row> {
 		}
 	}
 
+	/**
+	 * Runs the search again when more comes in (Clips' fit, other plugins' items). The row you moved to stays
+	 * picked, wherever it goes in the new list; before you move, the new best row is picked.
+	 */
 	private refresh() {
+		const chooser = (this as unknown as { chooser?: Chooser }).chooser;
+		const keep = this.moved ? this.selected()?.item.id : undefined;
 		this.inputEl.dispatchEvent(new Event("input"));
+		if (!keep || !chooser?.setSelectedItem) return;
+		const i = chooser.values?.findIndex((r) => r.item.id === keep) ?? -1;
+		if (i > 0) {
+			chooser.setSelectedItem(i);
+			chooser.suggestions?.[i]?.scrollIntoView({ block: "nearest" });
+		}
 	}
 
 	private selected(): Row | undefined {
@@ -207,6 +229,18 @@ export class FindModal extends SuggestModal<Row> {
 		const c = r.provider === "clips" ? this.plugin.store.byId.get(it.id) : undefined;
 		const flag = r.rel >= REL.forHere / 2 && !it.here ? "Saved for this note" : it.here ? "In this note" : c ? usedLabel(c) : "";
 		if (flag) meta.createSpan({ cls: "oc-used" + (c?.uses.length || it.here ? " is-used" : ""), text: flag });
+		// On the phone only a tap (Enter) works: a ⋮ lists what the other keys do for this row.
+		if (Platform.isMobile && !this.opts.pick) {
+			const keys = this.keysFor.get(r.provider) ?? {};
+			const modes: FindMode[] = ["shift", "alt", "mod"];
+			rowMenu(
+				el,
+				modes.filter((m) => keys[m]).map((m) => [cap(keys[m] ?? ""), () => {
+					this.close();
+					void this.cite(r, m);
+				}]),
+			);
+		}
 	}
 
 	onChooseSuggestion(r: Row, evt: MouseEvent | KeyboardEvent) {
@@ -231,6 +265,11 @@ export class FindModal extends SuggestModal<Row> {
 			new Notice("Could not put it in: " + (e instanceof Error ? e.message : String(e)));
 		}
 	}
+}
+
+/** "Put all in" for a menu. */
+function cap(s: string): string {
+	return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /** Opens Find and cite. With text selected, it searches for things like it. */

@@ -66,6 +66,10 @@ Fixes
 - **Make this a clip** no longer drops the words after a highlight that is only part of a list item or quote (`- ==Key point== about why it matters`). Those lines keep their words; the highlight goes under Highlights.
 - **Colour…** finds a highlight with a "=" in it (`==x = y==`). When it cannot find the clip's own marks it says so and changes nothing, instead of colouring another highlight on the line.
 - Your word for a colour is not saved early by the Enter that picks a word in a Chinese, Japanese or Korean keyboard.
+- Nothing is put in the frontmatter or inside a code block any more: in a note just opened, Gather, Find and cite and Insert a clip put it at the end of the note; in a code block, after it.
+- **Gather** opens at once: Reel quotes and topics join when they come, and a plugin that takes longer than a second and a half is left out. It puts the outline in once, however long Ctrl+Enter is held. A clip saved for the note stops waiting once Gather puts it in, even as a plain quote.
+- **Find and cite** keeps the row you moved to when more comes in, and is quicker with many clips. On the phone each row has a ⋮ with what the other keys do; Writing's rows have Open without gathering.
+- Renaming a note keeps the highlights you saved for it here. **Save for a note** offers your own notes with highlights in them too, and leaves out only the notes an app or Web Clipper made. A clip's menu opens faster in a big vault.
 
 Lighter
 - Starts faster: Clips reads only the notes that changed since last time.

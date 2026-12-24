@@ -7,6 +7,8 @@ import { splitSearch } from "../src/model";
 const DAY = 86400000;
 const NOW = Date.UTC(2026, 11, 23, 12);
 
+// find.ts waits with window.setTimeout, as Obsidian asks; node has no window.
+(globalThis as unknown as { window: typeof globalThis }).window ??= globalThis;
 const item = (id: string, extra: Partial<FindItem> = {}): FindItem => ({ id, icon: "quote", kind: "Film quote", title: id, source: "Heat (1995)", cite: () => {}, ...extra });
 const ctx = (extra: Partial<NoteCtx> = {}): NoteCtx => ({ path: "Writing/Essay.md", links: new Set(), tags: new Set(), fit: new Map(), fitCount: 0, ...extra });
 const row = (it: FindItem, provider = "reel", score = 0, rel = 0): Row => ({ item: it, provider, score, ranges: [], rel });
@@ -137,4 +139,35 @@ test("a provider that fails never stops the others", async () => {
 	} finally {
 		console.warn = warn;
 	}
+});
+
+test("a slow provider is left out after the wait, the others come", async () => {
+	const warn = console.warn;
+	console.warn = () => {};
+	try {
+		const started = Date.now();
+		const got = await loadItems(
+			[
+				{ v: 1, id: "slow", name: "Slow", keys: {}, items: () => new Promise((r) => setTimeout(() => r([item("s")]), 2000)) },
+				{ v: 1, id: "good", name: "Good", keys: {}, items: async () => [item("g")] },
+			],
+			{ path: "", links: [], tags: [] },
+			50,
+		);
+		assert.deepEqual(got.map((g) => g.provider.id), ["good"]);
+		assert.ok(Date.now() - started < 1000);
+	} finally {
+		console.warn = warn;
+	}
+});
+
+test("merging keeps each highlight once and in place, with many duplicates", () => {
+	const rows: Row[] = [];
+	for (let i = 0; i < 300; i++) rows.push({ item: { ...item("c" + i), key: `A.md#^b${i}` }, provider: "clips", score: 1, ranges: [], rel: 5 });
+	for (let i = 0; i < 300; i++) rows.push({ item: { ...item("r" + i), key: `a.md#b${i}` }, provider: "reel", score: 2, ranges: [], rel: 1 });
+	const out = mergeRows(rows);
+	assert.equal(out.length, 300);
+	assert.equal(out[7].item.id, "r7");
+	assert.equal(out[7].rel, 5);
+	assert.equal(out[7].score, 2);
 });

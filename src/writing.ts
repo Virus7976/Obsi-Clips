@@ -57,12 +57,13 @@ function inNote(c: Pick<Clip, "uses" | "places">, path: string): boolean {
 
 /**
  * The clips saved for the note at `path` that are not in it yet, newest first. Archived ones are left out. Once one
- * is put in, it stops waiting by itself, as Clips sees the use.
+ * is put in, it stops waiting by itself, as Clips sees the use. `done` gives the for/ keys a clip was put in for by
+ * Gather with no link back (a plain quote), so Clips sees no use: those stop waiting too.
  */
-export function waitingFor<C extends Pick<Clip, "id" | "tags" | "uses" | "places" | "clipped">>(clips: C[], path: string, archived: (id: string) => boolean = () => false): C[] {
+export function waitingFor<C extends Pick<Clip, "id" | "tags" | "uses" | "places" | "clipped">>(clips: C[], path: string, archived: (id: string) => boolean = () => false, done: (id: string) => string[] | undefined = () => undefined): C[] {
 	const key = forTag(path).toLowerCase();
 	if (!key) return [];
-	return clips.filter((c) => !archived(c.id) && forKeys(c.tags).includes(key) && !inNote(c, path)).sort((a, b) => b.clipped - a.clipped);
+	return clips.filter((c) => !archived(c.id) && forKeys(c.tags).includes(key) && !inNote(c, path) && !done(c.id)?.includes(key)).sort((a, b) => b.clipped - a.clipped);
 }
 
 export interface WritingNote<C> {
@@ -82,13 +83,14 @@ export interface WritingNote<C> {
  * Two notes with the same name both get them: Obsidian links would not know which one either. A tag that names no
  * note still shows, with no path, so highlights are never lost when a note is renamed.
  */
-export function writingNotes<C extends Pick<Clip, "id" | "tags" | "uses" | "places" | "clipped">>(clips: C[], notes: string[], archived: (id: string) => boolean = () => false): WritingNote<C>[] {
+export function writingNotes<C extends Pick<Clip, "id" | "tags" | "uses" | "places" | "clipped">>(clips: C[], notes: string[], archived: (id: string) => boolean = () => false, done: (id: string) => string[] | undefined = () => undefined): WritingNote<C>[] {
 	const byKey = new Map<string, { tag: string; clips: C[] }>();
 	for (const c of clips) {
 		if (archived(c.id)) continue;
 		for (const t of c.tags) {
 			if (!isForTag(t)) continue;
 			const key = t.replace(/^#/, "").toLowerCase();
+			if (done(c.id)?.includes(key)) continue;
 			const g = byKey.get(key) ?? { tag: t.replace(/^#/, ""), clips: [] };
 			if (!g.clips.includes(c)) g.clips.push(c);
 			byKey.set(key, g);
@@ -127,4 +129,48 @@ export function withoutFor(tags: string[]): string[] {
 /** The recent notes you saved for, newest first, with `path` put first. At most `max`. */
 export function rememberRecent(recent: string[], path: string, max = 12): string[] {
 	return [path, ...recent.filter((p) => p !== path)].slice(0, max);
+}
+
+/**
+ * A note was renamed: the for/ tags Clips keeps that named it name it again. Obsidian reads tags whatever their
+ * case, so any case matches. Null when nothing changed (the name stayed, as in a move to another folder).
+ */
+export function renameForTags(tags: string[], oldPath: string, newPath: string): string[] | null {
+	const was = forTag(oldPath).toLowerCase();
+	const now = forTag(newPath);
+	if (!was || !now || was === now.toLowerCase()) return null;
+	let changed = false;
+	const out: string[] = [];
+	for (const t of tags) {
+		const hit = t.replace(/^#/, "").toLowerCase() === was;
+		const next = hit ? now : t;
+		changed ||= hit;
+		if (!out.some((x) => x.toLowerCase() === next.toLowerCase())) out.push(next);
+	}
+	return changed ? out : null;
+}
+
+/** The same for the lower-case keys of `done`: "for/old-name" becomes "for/new-name". Null when nothing changed. */
+export function renameForKeys(keys: string[], oldPath: string, newPath: string): string[] | null {
+	const next = renameForTags(keys, oldPath, newPath);
+	return next ? [...new Set(next.map((k) => k.toLowerCase()))] : null;
+}
+
+/** The recent notes you saved for, with a renamed note at its new path. Null when it was not among them. */
+export function renameRecent(recent: string[], oldPath: string, newPath: string): string[] | null {
+	if (!recent.includes(oldPath)) return null;
+	return [...new Set(recent.map((p) => (p === oldPath ? newPath : p)))];
+}
+
+/**
+ * True for a note an app made: an Obsi app's note (under Obsi/, or with obsi_id or an obsi type) or a Web Clipper
+ * page (a web address as its source or url). Those are read, not written in, so you never save highlights for them.
+ * A note of your own with highlights in it is still one you write in.
+ */
+export function isMadeNote(path: string, fm: Record<string, unknown> | undefined): boolean {
+	if (/^Obsi\//i.test(path) || path.endsWith(".excalidraw.md")) return true;
+	if (!fm) return false;
+	const type = typeof fm.type === "string" ? fm.type.trim().toLowerCase() : "";
+	if (fm.obsi_id != null || /^obsi/.test(type)) return true;
+	return [fm.source, fm.url].some((v) => typeof v === "string" && /^https?:\/\//i.test(v.trim()));
 }

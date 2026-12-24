@@ -138,6 +138,8 @@ export interface ClipState {
 	uses?: Record<string, number>;
 	/** Last time it was put into a note from this plugin (ms). */
 	put?: number;
+	/** The for/ keys (lower case) Gather put it in for with no link back, so it no longer waits for those notes. */
+	done?: string[];
 }
 
 /** "fit" is only for the side bar: the clips that fit the open note first. */

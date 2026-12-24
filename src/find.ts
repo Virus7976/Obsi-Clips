@@ -160,6 +160,8 @@ const keyOf = (k: string) => k.replace(/#\^?/, "#").toLowerCase();
  */
 export function mergeRows(rows: Row[]): Row[] {
 	const byKey = new Map<string, Row>();
+	// Where each key's row is in `out`: found at once, not looked for on every keystroke.
+	const at = new Map<string, number>();
 	const out: Row[] = [];
 	for (const r of rows) {
 		const k = r.item.key ? keyOf(r.item.key) : "";
@@ -170,6 +172,7 @@ export function mergeRows(rows: Row[]): Row[] {
 		const was = byKey.get(k);
 		if (!was) {
 			byKey.set(k, r);
+			at.set(k, out.length);
 			out.push(r);
 			continue;
 		}
@@ -177,7 +180,7 @@ export function mergeRows(rows: Row[]): Row[] {
 		const drop = keep === r ? was : r;
 		const merged: Row = { ...keep, score: Math.max(keep.score, drop.score), rel: Math.max(keep.rel, drop.rel) };
 		byKey.set(k, merged);
-		out[out.indexOf(was)] = merged;
+		out[at.get(k) as number] = merged;
 	}
 	return out;
 }
@@ -197,9 +200,21 @@ export function collectProviders(trigger: (name: string, register: (p: unknown) 
 	return list;
 }
 
-/** The items of every provider. One that fails or is slow never stops the others. */
-export async function loadItems(providers: FindProvider[], ctx: FindContext): Promise<{ provider: FindProvider; items: FindItem[] }[]> {
-	const got = await Promise.allSettled(providers.map(async (p) => ({ provider: p, items: await p.items(ctx) })));
+/** How long a plugin has to list its items before Find and cite and Gather go on without it. */
+export const PROVIDER_WAIT_MS = 1500;
+
+/** `p`, or a failure after `ms`. The timer is cleared either way. */
+function within<T>(p: Promise<T>, ms: number, name: string): Promise<T> {
+	let timer: number | undefined;
+	const late = new Promise<never>((_, reject) => {
+		timer = window.setTimeout(() => reject(new Error(`${name} took longer than ${ms} ms`)), ms);
+	});
+	return Promise.race([p, late]).finally(() => window.clearTimeout(timer));
+}
+
+/** The items of every provider. One that fails or is slow (over `ms`) never stops the others. */
+export async function loadItems(providers: FindProvider[], ctx: FindContext, ms = PROVIDER_WAIT_MS): Promise<{ provider: FindProvider; items: FindItem[] }[]> {
+	const got = await Promise.allSettled(providers.map(async (p) => ({ provider: p, items: await within(Promise.resolve().then(() => p.items(ctx)), ms, p.name || p.id) })));
 	const out: { provider: FindProvider; items: FindItem[] }[] = [];
 	for (const g of got) {
 		if (g.status === "fulfilled" && Array.isArray(g.value.items)) out.push(g.value);

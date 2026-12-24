@@ -607,6 +607,10 @@ button.oc-used.is-used:hover { text-decoration: underline; }
 .oc-sugg-text { line-height: 1.45; white-space: normal; }
 .oc-pick-row { display: flex; justify-content: space-between; gap: 12px; }
 .oc-pick-hint { color: var(--text-faint); font-size: var(--font-ui-smaller); }
+/* The more button on a picker row, on the phone: the other keys' actions. */
+.oc-sugg:has(.oc-row-more) { position: relative; padding-right: 40px; }
+.oc-sugg .oc-row-more { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+.oc-pick-row .oc-row-more { flex: none; align-self: center; }
 
 /* Tidy */
 .oc-tidy-modal { width: min(760px, 100vw); }

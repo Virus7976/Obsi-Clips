@@ -4,11 +4,12 @@ import { FuzzySuggestModal, MarkdownView, Modal, Notice, Platform, Setting, setI
 import type ClipsPlugin from "./main";
 import { APP_COLOURS, colourLabel, colourName, findColour, isKeyNote, KEY_NOTE, mergeWords, parseKeyNote, recolourLines, type ColourWords } from "./colours";
 import type { Clip, Place } from "./model";
-import { insertAtCursor, wayById, wayText } from "./insert";
+import { insertAtCursor, safeCursor, wayById, wayText } from "./insert";
 import { ENTITY_KINDS } from "./analysis";
 import { toClipNote } from "./webclip";
-import { forTag, isForTag, noteName, rememberRecent, waitingFor, withFor, withoutFor, writingNotes, type WritingNote } from "./writing";
+import { forTag, isForTag, isMadeNote, noteName, rememberRecent, renameForKeys, renameForTags, renameRecent, waitingFor, withFor, withoutFor, writingNotes, type WritingNote } from "./writing";
 import { plural } from "./text";
+import { rowMenu } from "./rowMenu";
 import { loadItems, REL, relevance, type FindItem } from "./find";
 import { FindModal, noteContext, noteCtx, providers } from "./findModal";
 
@@ -377,6 +378,9 @@ export class GatherModal extends Modal {
 	private picked = new Set<string>();
 	private by: GatherBy = "source";
 	private entries: GatherEntry[];
+	/** Put in is running: Ctrl+Enter held down, or a double click, puts the outline in once. */
+	private busy = false;
+	private shut = false;
 
 	constructor(
 		private plugin: ClipsPlugin,
@@ -404,6 +408,30 @@ export class GatherModal extends Modal {
 			return false;
 		});
 		this.draw();
+	}
+
+	onClose(): void {
+		this.shut = true;
+		this.contentEl.empty();
+	}
+
+	/**
+	 * Other plugins' items that fit the note, when they come (the modal opens without waiting for them). Saved for
+	 * this note ones come ticked, as clips saved for it do.
+	 */
+	addExtras(extras: FindItem[], saved: Set<string>): void {
+		if (this.shut || this.busy) return;
+		let added = false;
+		for (const it of extras) {
+			if (this.entries.some((e) => e.id === it.id)) continue;
+			this.entries.push({ id: it.id, item: it });
+			if (saved.has(it.id)) {
+				this.saved.add(it.id);
+				this.picked.add(it.id);
+			}
+			added = true;
+		}
+		if (added) this.draw();
 	}
 
 	private groupOf(e: GatherEntry): string {
@@ -492,16 +520,22 @@ export class GatherModal extends Modal {
 	}
 
 	private async put(): Promise<void> {
+		if (this.busy) return;
 		const chosen = this.entries.filter((e) => this.picked.has(e.id));
 		if (!chosen.length) return;
 		const editor = this.view.editor;
 		const file = this.view.file;
 		if (!file) return;
+		this.busy = true;
+		this.contentEl.querySelectorAll("button").forEach((b) => (b.disabled = true));
 		const s = this.plugin.settings;
 		// One clip a block: an inline way (a footnote, an inline quote) would run them into one line.
 		let way = wayById(s);
 		if (way.inline) way = s.ways.find((w) => !w.inline && !w.footnote) ?? way;
-		const cur = editor.getCursor();
+		// Never in the frontmatter (a note just opened has the cursor on its first line) or in a code block.
+		const at = editor.getCursor();
+		const cur = safeCursor(editor, at);
+		const moved = cur !== at;
 		// Group headings go one level under the section the cursor is in.
 		let level = 2;
 		for (let l = cur.line; l >= 0; l--) {
@@ -526,12 +560,26 @@ export class GatherModal extends Modal {
 			}
 		}
 		const now = Date.now();
-		for (const e of chosen) if (e.clip) this.plugin.store.setState(e.clip.id, { ...this.plugin.store.state(e.clip.id), put: now });
+		// A clip saved for this note stops waiting once it is in, though a plain quote makes no link Clips can see:
+		// the for/ tag Clips keeps for this note goes, or one from its note is marked done.
+		const key = forTag(file.path).toLowerCase();
+		for (const e of chosen) {
+			if (!e.clip) continue;
+			const st = { ...this.plugin.store.state(e.clip.id), put: now };
+			if (key && this.saved.has(e.clip.id)) {
+				const own = st.tags ?? [];
+				const mine = own.filter((t) => t.replace(/^#/, "").toLowerCase() !== key);
+				if (mine.length !== own.length) st.tags = mine;
+				st.done = [...new Set([...(st.done ?? []), key])];
+			}
+			this.plugin.store.setState(e.clip.id, st);
+			if (key && this.saved.has(e.clip.id)) this.plugin.store.refreshTags(e.clip.id);
+		}
 		this.close();
 		// After the line you are on, never inside your sentence; then the same spacing as one clip put in, the
 		// cursor under the outline and back in the note.
 		this.app.workspace.setActiveLeaf(this.view.leaf, { focus: true });
-		editor.setCursor({ line: cur.line, ch: editor.getLine(cur.line).length });
+		editor.setCursor(moved ? cur : { line: cur.line, ch: editor.getLine(cur.line).length });
 		insertAtCursor(editor, parts.join("\n\n"));
 		new Notice(`Put ${this.count(chosen.map((e) => e.id))} in, under ${plural(groups.length, "heading")}.`);
 	}
@@ -562,7 +610,7 @@ export async function gather(plugin: ClipsPlugin): Promise<void> {
 	const ids = await plugin.rankForNote(f, 40);
 	// What you saved for this note comes first: you picked it while you read. Then clips about the people and ideas
 	// this note links to: you named them.
-	const saved = waitingFor(plugin.store.clips, f.path, (id) => !!plugin.store.state(id).arch);
+	const saved = waitingHere(plugin, f.path);
 	const links = Object.keys(plugin.app.metadataCache.resolvedLinks?.[f.path] ?? {});
 	const about = links.flatMap((p) => plugin.analysis.clipsAbout(p)).filter((c) => !c.uses.some((u) => u.path === f.path));
 	const seen = new Set<string>();
@@ -573,11 +621,13 @@ export async function gather(plugin: ClipsPlugin): Promise<void> {
 		clips.push(c);
 	}
 	const shown = clips.slice(0, Math.max(40, saved.length + 20));
+	const modal = new GatherModal(plugin, view, shown, new Set(saved.map((c) => c.id)));
+	modal.open();
+	// Other plugins' items join when they come: a slow one never keeps Gather from opening.
 	const keys = new Set(plugin.store.clips.flatMap((c) => c.places.filter((p) => p.blockId).map((p) => `${p.path}#${p.blockId}`.toLowerCase())));
 	const extras = await fittingItems(plugin, f, keys);
 	// A film quote saved for this note on the phone is saved like a clip: first, and ticked.
-	const savedIds = new Set([...saved.map((c) => c.id), ...extras.filter((x) => x.rel >= REL.forHere / 2).map((x) => x.it.id)]);
-	new GatherModal(plugin, view, shown, savedIds, extras.map((x) => x.it)).open();
+	modal.addExtras(extras.map((x) => x.it), new Set(extras.filter((x) => x.rel >= REL.forHere / 2).map((x) => x.it.id)));
 }
 
 /** The colour a typed word stands for, for search: see findColour. */
@@ -599,9 +649,9 @@ function ago(ms: number): string {
 	return `${Math.round(days / 30)} months ago`;
 }
 
-/** True for a note you write in: not a clip note an app or Web Clipper made, not a drawing. */
+/** True for a note you write in: not a note an Obsi app or Web Clipper made, not a drawing (see isMadeNote). */
 function writable(plugin: ClipsPlugin, f: TFile): boolean {
-	return !plugin.store.byPath.get(f.path)?.length && !f.path.endsWith(".excalidraw.md");
+	return !isMadeNote(f.path, plugin.app.metadataCache.getFileCache(f)?.frontmatter);
 }
 
 /** Pick a note to save clips for, Obsidian's quick switcher way. The notes you saved for lately come first. */
@@ -661,8 +711,58 @@ export function savedFor(plugin: ClipsPlugin, c: Clip): { own: string[]; fromNot
 export function forName(plugin: ClipsPlugin, tag: string): string {
 	const key = tag.replace(/^#/, "").toLowerCase();
 	for (const p of plugin.settings.writingRecent) if (forTag(p).toLowerCase() === key) return noteName(p);
-	const f = plugin.app.vault.getMarkdownFiles().find((x) => forTag(x.path).toLowerCase() === key);
-	return f ? f.basename : tag.replace(/^#?for\//i, "").replace(/-/g, " ");
+	if (!noteNames) {
+		// Built once, then kept until a note is made, renamed or deleted (see watchWritingNotes): a menu opens often.
+		noteNames = new Map();
+		for (const x of plugin.app.vault.getMarkdownFiles()) {
+			const k = forTag(x.path).toLowerCase();
+			if (k && !noteNames.has(k)) noteNames.set(k, x.basename);
+		}
+	}
+	return noteNames.get(key) ?? tag.replace(/^#?for\//i, "").replace(/-/g, " ");
+}
+
+/** Each for/ key (lower case) to the name of a note it names. Null until it is needed, and after notes change. */
+let noteNames: Map<string, string> | null = null;
+
+/**
+ * Keeps the notes highlights are saved for in step with the vault. A renamed note keeps its highlights: the for/
+ * tags Clips keeps, the ones Gather marked done and the recent list follow it to its new name. Tags an Obsi app
+ * wrote in a note are the app's to change.
+ */
+export function watchWritingNotes(plugin: ClipsPlugin): void {
+	const vault = plugin.app.vault;
+	plugin.registerEvent(vault.on("create", () => (noteNames = null)));
+	plugin.registerEvent(vault.on("delete", () => (noteNames = null)));
+	plugin.registerEvent(
+		vault.on("rename", (f, old) => {
+			noteNames = null;
+			if (f instanceof TFile && f.extension === "md") forNoteRenamed(plugin, f.path, old);
+		}),
+	);
+}
+
+function forNoteRenamed(plugin: ClipsPlugin, path: string, old: string): void {
+	let changed = false;
+	const recent = renameRecent(plugin.settings.writingRecent, old, path);
+	if (recent) {
+		plugin.settings.writingRecent = recent;
+		changed = true;
+	}
+	// Another note keeps the old name: the tags may be for that one, so they stay.
+	const was = forTag(old).toLowerCase();
+	const twin = !!was && plugin.app.vault.getMarkdownFiles().some((x) => x.path !== path && forTag(x.path).toLowerCase() === was);
+	if (!twin) {
+		for (const [id, st] of Object.entries(plugin.data.clips)) {
+			const tags = st.tags ? renameForTags(st.tags, old, path) : null;
+			const done = st.done ? renameForKeys(st.done, old, path) : null;
+			if (!tags && !done) continue;
+			plugin.store.setState(id, { ...st, ...(tags ? { tags } : {}), ...(done ? { done } : {}) });
+			if (tags) plugin.store.refreshTags(id);
+			changed = true;
+		}
+	}
+	if (changed) plugin.saveSoon();
 }
 
 /** Sets the tags Clips keeps for some clips, and gives back what they were, for Undo. */
@@ -706,6 +806,12 @@ export function saveFor(plugin: ClipsPlugin, clips: Clip[]): void {
 		(f) => {
 			if (!forTag(f.path)) return void new Notice("This note's name has no letters or numbers, so it cannot be tagged. Rename it first.");
 			const before = setOwnTags(plugin, clips, (own) => withFor(own, f.path));
+			// Saved for it again after Gather put it in: it waits again.
+			const key = forTag(f.path).toLowerCase();
+			for (const c of clips) {
+				const st = plugin.store.state(c.id);
+				if (st.done?.includes(key)) plugin.store.setState(c.id, { ...st, done: st.done.filter((k) => k !== key) });
+			}
 			plugin.settings.writingRecent = rememberRecent(plugin.settings.writingRecent, f.path);
 			plugin.saveSoon();
 			tagsUndoNotice(plugin, before, `${clips.length === 1 ? "Saved" : `${plural(clips.length, "clip")} saved`} for ${f.basename}.`);
@@ -769,6 +875,14 @@ export class WritingModal extends FuzzySuggestModal<WritingNote<Clip>> {
 			? `${m.item.waiting.length} waiting${sources > 1 ? ` from ${sources} sources` : ""} · ${ago(m.item.newest)}`
 			: `${m.item.waiting.length} waiting · no note by this name`;
 		el.createSpan({ cls: "oc-pick-hint", text: hint });
+		// On the phone there is no Ctrl+Enter: a ⋮ on the row opens the note without Gather.
+		if (Platform.isMobile && m.item.path) {
+			const path = m.item.path;
+			rowMenu(el, [["Open without gathering", () => {
+				this.close();
+				void this.plugin.openNote(path);
+			}]]);
+		}
 	}
 
 	onChooseItem(i: WritingNote<Clip>): void {
@@ -784,6 +898,7 @@ export function openWriting(plugin: ClipsPlugin): void {
 		plugin.store.clips,
 		plugin.app.vault.getMarkdownFiles().map((f) => f.path),
 		(id) => !!plugin.store.state(id).arch,
+		(id) => plugin.store.state(id).done,
 	);
 	if (!items.length) return void new Notice("Nothing saved for a note yet. In an Obsi app, a highlight's ⋮ has For. Here, a clip's menu has Save for a note.");
 	new WritingModal(plugin, items).open();
@@ -791,5 +906,5 @@ export function openWriting(plugin: ClipsPlugin): void {
 
 /** The clips saved for the note at `path` that are not in it yet. */
 export function waitingHere(plugin: ClipsPlugin, path: string): Clip[] {
-	return waitingFor(plugin.store.clips, path, (id) => !!plugin.store.state(id).arch);
+	return waitingFor(plugin.store.clips, path, (id) => !!plugin.store.state(id).arch, (id) => plugin.store.state(id).done);
 }

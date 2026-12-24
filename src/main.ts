@@ -21,7 +21,7 @@ import { MeaningIndex } from "./meaning";
 import { hashId, keywords, normalize, plural } from "./text";
 import { linkToOpen, originalToOpen } from "./links";
 import { NotePicker, UsesModal } from "./ui";
-import { clipAtCursor, colourFor, ColourKeys, gather, goToEntity, isWebNote, makeClipNote, nameColours, openWriting, recolour, saveFor, waitingHere } from "./tools";
+import { clipAtCursor, colourFor, ColourKeys, gather, goToEntity, isWebNote, makeClipNote, nameColours, openWriting, recolour, saveFor, waitingHere, watchWritingNotes } from "./tools";
 import { colourLabel } from "./colours";
 import { openFind } from "./findModal";
 
@@ -94,6 +94,7 @@ export default class ClipsPlugin extends Plugin {
 			this.colours.changed(f.path);
 			this.analysis.noteGone(f.path);
 		}));
+		watchWritingNotes(this);
 		this.registerEvent(this.app.vault.on("rename", (f, old) => {
 			if (f instanceof TFile) {
 				this.store.noteRenamed(f.path, old);

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseClips } from "../src/parse";
-import { forKeys, forTag, isFor, isForTag, noteName, rememberRecent, tagSlug, waitingFor, withFor, withoutFor, writingNotes } from "../src/writing";
+import { forKeys, forTag, isFor, isForTag, isMadeNote, noteName, rememberRecent, renameForKeys, renameForTags, renameRecent, tagSlug, waitingFor, withFor, withoutFor, writingNotes } from "../src/writing";
 
 const FM_VIDEO = ["---", "obsi_id: abc123", "type: obsitube-video", "app: ObsiTube", "source: https://www.youtube.com/watch?v=abc123", "---", ""];
 
@@ -69,4 +69,32 @@ test("saving for a note replaces the note before; recents put the latest first",
 	assert.deepEqual(withoutFor(["idea", "#for/Old"]), ["idea"]);
 	assert.deepEqual(rememberRecent(["a", "b", "c"], "c", 3), ["c", "a", "b"]);
 	assert.deepEqual(rememberRecent(["a", "b", "c"], "d", 3), ["d", "a", "b"]);
+});
+
+test("a renamed note keeps the tags Clips keeps for it, whatever their case", () => {
+	assert.deepEqual(renameForTags(["idea", "for/Old-name", "#FOR/old-name"], "Writing/Old name.md", "Writing/New name.md"), ["idea", "for/New-name"]);
+	assert.equal(renameForTags(["for/Other"], "Old name.md", "New name.md"), null);
+	// A move to another folder keeps the name, so nothing changes.
+	assert.equal(renameForTags(["for/Old-name"], "A/Old name.md", "B/Old name.md"), null);
+	assert.deepEqual(renameForKeys(["for/old-name", "for/x"], "Old name.md", "New name.md"), ["for/new-name", "for/x"]);
+	assert.deepEqual(renameRecent(["A.md", "Old name.md"], "Old name.md", "Writing/New.md"), ["A.md", "Writing/New.md"]);
+	assert.equal(renameRecent(["A.md"], "Old name.md", "New.md"), null);
+});
+
+test("a clip Gather put in with no link stops waiting for that note only", () => {
+	const a = clip("a", ["for/Essay", "for/Other"]);
+	const done = (id: string) => (id === "a" ? ["for/essay"] : undefined);
+	assert.deepEqual(waitingFor([a], "Essay.md", () => false, done), []);
+	assert.deepEqual(waitingFor([a], "Other.md", () => false, done).map((c) => c.id), ["a"]);
+	assert.deepEqual(writingNotes([a], ["Essay.md", "Other.md"], () => false, done).map((n) => n.path), ["Other.md"]);
+});
+
+test("notes an app made are not offered to save for; your own notes with highlights are", () => {
+	assert.ok(isMadeNote("Obsi/ObsiTube/Heat.md", undefined));
+	assert.ok(isMadeNote("Clips/Page.md", { source: "https://example.com/a" }));
+	assert.ok(isMadeNote("Films/Heat.md", { obsi_id: "x" }));
+	assert.ok(isMadeNote("Films/Heat.md", { type: "obsitube-movie" }));
+	assert.ok(isMadeNote("Drawing.excalidraw.md", undefined));
+	assert.ok(!isMadeNote("Writing/My essay.md", { tags: ["essay"] }));
+	assert.ok(!isMadeNote("Writing/My essay.md", { source: "a book" }));
 });

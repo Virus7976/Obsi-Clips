@@ -282,6 +282,10 @@ function stateFrom(raw: unknown): ClipState | null {
 		if (Object.keys(uses).length) st.uses = uses;
 	}
 	if (typeof raw.put === "number" && Number.isFinite(raw.put)) st.put = raw.put;
+	if (Array.isArray(raw.done)) {
+		const done = raw.done.filter((t): t is string => typeof t === "string" && !!t.trim());
+		if (done.length) st.done = done;
+	}
 	return Object.keys(st).length ? st : null;
 }
 
