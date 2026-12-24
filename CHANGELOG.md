@@ -56,6 +56,13 @@ What the apps learned
 - Anything else sends only the 4 to 6 best snippets to AI, about 1,200 words at most, and the answer cites them by number.
 - Each source has Insert. **Insert answer with sources** puts the answer and its numbered sources in your note.
 - Answers are kept, so the same question costs nothing again until the item is analysed again.
+- **Everything about X from the note**: right-click a name the apps know, selected or under the cursor, and pick Everything about X. With a name selected, the command goes straight to it too.
+- Everything about X says how much there is (12 lines from 3 items), and marks what is already in your note.
+- **Ask about this**: select a question or a phrase and right-click. Only when AI is set up.
+- Ask shows the questions you asked before. One tap shows the kept answer again, with nothing sent.
+- In Ask, Ctrl+Enter puts the answer and its sources in your note in one step. The keys are shown at the bottom, like the other pickers. **Copy answer** copies it with its sources.
+- A source already in your note says In this note.
+- When AI does not answer, Ask says where to fix it. On the phone its buttons are easier to tap.
 
 Ties between clips
 - **Related clips**: `r` on a clip, or its menu. Clips that share people, ideas or tags, best first, other sources first. No AI.

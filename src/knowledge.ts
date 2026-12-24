@@ -523,6 +523,18 @@ export function names(hub: Pick<EntityHub, "keys">, text: string): boolean {
 	return hub.keys.some((k) => k.length >= 3 && t.includes(" " + k + " "));
 }
 
+/**
+ * The person, place or idea you point at in the editor: the one a selection names, or with no selection the one
+ * the line names that has the word under the cursor in its name. Longest name first. Null when none.
+ */
+export function hubAt(hubs: EntityHub[], selection: string, line: string, word: string): EntityHub | null {
+	const longest = (a: EntityHub, b: EntityHub) => Math.max(...b.keys.map((k) => k.length)) - Math.max(...a.keys.map((k) => k.length));
+	if (selection.trim()) return hubs.filter((h) => names(h, selection)).sort(longest)[0] ?? null;
+	const w = flat(word);
+	if (w.length < 3) return null;
+	return hubs.filter((h) => h.keys.some((k) => k.split(" ").includes(w)) && names(h, line)).sort(longest)[0] ?? null;
+}
+
 export interface AboutGroup {
 	rec: KRecord;
 	about: KEntry | null;

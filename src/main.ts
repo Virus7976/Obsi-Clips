@@ -26,7 +26,7 @@ import { colourLabel } from "./colours";
 import { openFind } from "./findModal";
 import { KnowledgeStore } from "./knowledgeStore";
 import { entityKind, isKnowledgePath, takeFor } from "./knowledge";
-import { AskModal, pickEverything } from "./knowledgeUi";
+import { AskModal, EverythingModal, hubUnderCursor, pickEverything } from "./knowledgeUi";
 
 export default class ClipsPlugin extends Plugin {
 	data!: PluginData;
@@ -389,7 +389,11 @@ export default class ClipsPlugin extends Plugin {
 			},
 		});
 		this.addCommand({ id: "go-to-person", name: "Go to a person, place or idea", callback: () => goToEntity(this) });
-		this.addCommand({ id: "everything-about", name: "Show everything about a person, place or idea", callback: () => pickEverything(this) });
+		this.addCommand({ id: "everything-about", name: "Show everything about a person, place or idea", callback: () => {
+			const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+			if (view) this.target.track(view.leaf);
+			pickEverything(this);
+		} });
 		this.addCommand({
 			id: "ask",
 			name: "Ask a question",
@@ -661,6 +665,19 @@ export default class ClipsPlugin extends Plugin {
 				// A note you write with highlights saved for it: gather them here.
 				const waiting = !c && info.file ? waitingHere(this, info.file.path).length : 0;
 				if (waiting) menu.addItem((i) => i.setSection("action").setTitle(`Gather ${waiting} saved for this note`).setIcon("list-plus").onClick(() => void gather(this)));
+				// A name the apps know, selected or under the cursor: everything about it, in one step.
+				const hub = hubUnderCursor(this, editor);
+				if (hub) menu.addItem((i) => i.setSection("action").setTitle(`Everything about ${hub.name}`).setIcon("user-round-search").onClick(() => {
+					const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+					if (view) this.target.track(view.leaf);
+					new EverythingModal(this, hub).open();
+				}));
+				// A selected question or phrase: ask about it, when AI is set up.
+				if (sel && this.ai.usable() && this.knowledge.size) menu.addItem((i) => i.setSection("action").setTitle("Ask about this").setIcon("message-circle-question").onClick(() => {
+					const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+					if (view) this.target.track(view.leaf);
+					new AskModal(this, sel.slice(0, 300)).open();
+				}));
 			}),
 		);
 	}

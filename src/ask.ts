@@ -305,6 +305,20 @@ export function keepAnswer(store: Record<string, SavedAnswer>, key: string, a: S
 	for (const k of keys.slice(0, keys.length - max)) delete store[k];
 }
 
+/** The questions you asked before, newest first, one per question (case and punctuation aside). */
+export function recentAnswers(store: Record<string, SavedAnswer>, max = 6): SavedAnswer[] {
+	const seen = new Set<string>();
+	const out: SavedAnswer[] = [];
+	for (const a of Object.values(store).sort((x, y) => y.t - x.t)) {
+		const k = normalize(a.q);
+		if (seen.has(k)) continue;
+		seen.add(k);
+		out.push(a);
+		if (out.length >= max) break;
+	}
+	return out;
+}
+
 function isRef(v: unknown): v is KRef {
 	const r = v as Partial<KRef> | null;
 	return !!r && typeof r === "object" && typeof r.r === "string" && typeof r.k === "string" && (typeof r.i === "number" || typeof r.i === "string");

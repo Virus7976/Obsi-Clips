@@ -1,10 +1,10 @@
 // Knowledge records: reading them, keeping up with the vault, citing them, and asking about them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { citeLine, citeQuote, entityHubs, entityKind, entriesOf, everythingAbout, isKnowledgePath, momentText, newestPerItem, parseRecord, sourceLabel, takeFor, whereOf, wikiLink, withoutKnownQuotes, type KRecord } from "../src/knowledge";
+import { citeLine, citeQuote, entityHubs, hubAt, entityKind, entriesOf, everythingAbout, isKnowledgePath, momentText, newestPerItem, parseRecord, sourceLabel, takeFor, whereOf, wikiLink, withoutKnownQuotes, type KRecord } from "../src/knowledge";
 import { KnowledgeStore, type KnowledgeVault } from "../src/knowledgeStore";
 import { keywords } from "../src/text";
-import { answerKey, answersFrom, askPrompt, Bm25, citedNumbers, docsOf, keepAnswer, looksLikeQuestion, lookup, resolveRef, retrieve, type Doc, type Hit, type SavedAnswer } from "../src/ask";
+import { answerKey, answersFrom, recentAnswers, askPrompt, Bm25, citedNumbers, docsOf, keepAnswer, looksLikeQuestion, lookup, resolveRef, retrieve, type Doc, type Hit, type SavedAnswer } from "../src/ask";
 
 (globalThis as unknown as { window: typeof globalThis }).window ??= globalThis;
 
@@ -289,6 +289,25 @@ test("everything about a person: each item's about line and the quotes that name
 	assert.ok(book?.about?.title.startsWith("Charles Darwin: Naturalist"));
 	assert.ok(book?.quotes.some((q) => q.title === "Darwin was right about this."));
 	assert.ok(!book?.quotes.some((q) => q.title.startsWith("History")), "a quote from another part that does not name him is left out");
+});
+
+test("the name you point at: a selection names it, or the word under the cursor is part of its name", () => {
+	const hubs = entityHubs([rec(BOOK), rec(VIDEO, "Obsi/Tube/Knowledge/b.json")]);
+	assert.equal(hubAt(hubs, "what Darwin said", "", "")?.keys.includes("darwin"), true);
+	assert.equal(hubAt(hubs, "", "As Darwin wrote, life changes.", "Darwin")?.keys.includes("darwin"), true);
+	assert.equal(hubAt(hubs, "", "As Darwin wrote, life changes.", "wrote"), null, "a word that is no name");
+	assert.equal(hubAt(hubs, "", "Darwin", "Da"), null, "too short a word");
+	assert.equal(hubAt(hubs, "nothing known here", "", ""), null);
+});
+
+test("questions asked before: newest first, one per question", () => {
+	const store: Record<string, SavedAnswer> = {
+		a: { q: "Who is Darwin?", a: "1", s: [], t: 1 },
+		b: { q: "who is darwin", a: "2", s: [], t: 3 },
+		c: { q: "What is Sapiens about?", a: "3", s: [], t: 2 },
+	};
+	assert.deepEqual(recentAnswers(store).map((x) => x.a), ["2", "3"]);
+	assert.equal(recentAnswers(store, 1).length, 1);
 });
 
 // ---------------------------------------------------------------------------

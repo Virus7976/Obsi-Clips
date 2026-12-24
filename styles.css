@@ -1208,3 +1208,11 @@ button.oc-analysis-btn { display: inline-flex; align-items: center; gap: 4px; pa
 .oc-ask-body { flex: 1; min-width: 0; }
 .oc-ask-text { line-height: 1.45; user-select: text; }
 .oc-ask-source button { flex: none; }
+.oc-ask-source .oc-meta { display: flex; flex-wrap: wrap; gap: var(--size-4-2); align-items: center; }
+.oc-ask-recent { display: flex; flex-direction: column; gap: 2px; }
+.oc-ask-past { display: flex; justify-content: space-between; gap: var(--size-4-2); width: 100%; height: auto; min-height: 40px; padding: var(--size-4-1) var(--size-4-2); text-align: start; white-space: normal; background: transparent; box-shadow: none; }
+.oc-ask-past:hover { background: var(--background-modifier-hover); }
+.oc-ask-past .oc-meta { flex: none; }
+.oc-ask-keys { margin-top: var(--size-4-3); }
+.is-mobile .oc-ask-keys { display: none; }
+.is-mobile .oc-ask-row button, .is-mobile .oc-ask-input, .is-mobile .oc-ask-source button { min-height: 40px; }

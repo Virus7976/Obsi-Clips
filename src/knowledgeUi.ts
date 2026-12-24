@@ -3,8 +3,8 @@
 import { FuzzySuggestModal, Modal, Notice, Platform, SuggestModal, TFile, setIcon, type Editor, type FuzzyMatch } from "obsidian";
 import type ClipsPlugin from "./main";
 import type { FindItem, FindMode } from "./find";
-import { citeLine, citeQuote, entityKind, entriesOf, everythingAbout, KIND_ICON, KIND_NAME, momentText, sourceLabel, titleOf, wikiLink, withoutKnownQuotes, type EntityHub, type KEntry, type KRecord, type KRef } from "./knowledge";
-import { answerKey, askPrompt, ASK_SYSTEM, Bm25, citedNumbers, docsOf, keepAnswer, lookup, resolveRef, retrieve, type Answer, type NoteTake } from "./ask";
+import { citeLine, citeQuote, entityKind, hubAt, entriesOf, everythingAbout, KIND_ICON, KIND_NAME, momentText, sourceLabel, titleOf, wikiLink, withoutKnownQuotes, type EntityHub, type KEntry, type KRecord, type KRef } from "./knowledge";
+import { answerKey, askPrompt, ASK_SYSTEM, Bm25, citedNumbers, docsOf, keepAnswer, lookup, recentAnswers, resolveRef, retrieve, type Answer, type NoteTake } from "./ask";
 import { insertAtCursor } from "./insert";
 import { ENTITY_KINDS } from "./analysis";
 import { clip as cut, plural } from "./text";
@@ -180,6 +180,8 @@ interface AboutRow {
 
 export class EverythingModal extends SuggestModal<AboutRow> {
 	private rows: AboutRow[] = [];
+	/** The note you write, in lower case, to mark what is already in it. */
+	private noteText = "";
 
 	constructor(
 		private plugin: ClipsPlugin,
@@ -188,12 +190,14 @@ export class EverythingModal extends SuggestModal<AboutRow> {
 		super(plugin.app);
 		this.modalEl.addClass("oc-suggest", "oc-find");
 		this.limit = 300;
-		this.setPlaceholder(`Everything about ${hub.name}`);
-		this.emptyStateText = "Nothing matches.";
-		for (const g of everythingAbout(hub)) {
+		const groups = everythingAbout(hub);
+		for (const g of groups) {
 			if (g.about) this.rows.push({ entry: g.about, rec: g.rec });
 			for (const e of [...g.quotes, ...g.claims]) this.rows.push({ entry: e, rec: g.rec });
 		}
+		this.setPlaceholder(`Everything about ${hub.name}: ${plural(this.rows.length, "line")} from ${plural(groups.length, "item")}`);
+		this.emptyStateText = `Nothing about ${hub.name} has these words. Clear the search to see all of it.`;
+		this.noteText = (plugin.target.view()?.editor.getValue() ?? "").toLowerCase();
 		const mod = Platform.isMacOS ? "cmd" : "ctrl";
 		this.setInstructions([
 			{ command: "↵", purpose: "cite" },
@@ -236,11 +240,18 @@ export class EverythingModal extends SuggestModal<AboutRow> {
 		const src = meta.createSpan({ cls: "oc-src" });
 		setIcon(src.createSpan({ cls: "oc-src-icon", attr: { "aria-label": KIND_NAME[r.entry.kind] } }), KIND_ICON[r.entry.kind]);
 		src.createSpan({ text: sourceLabel(r.rec, r.entry.where) });
+		if (this.inNote(r)) meta.createSpan({ cls: "oc-used is-used", text: "In this note" });
 		if (Platform.isMobile) rowMenu(el, [["Copy", () => void copyText(citeEntry(this.plugin, r.entry, fromPath(this.plugin)))]]);
 	}
 
 	onChooseSuggestion(r: AboutRow) {
 		putText(this.plugin, citeEntry(this.plugin, r.entry, fromPath(this.plugin)));
+	}
+
+	/** True when the note you write already has these words (its first 60 letters). */
+	private inNote(r: AboutRow): boolean {
+		const words = r.entry.title.trim().toLowerCase().slice(0, 60);
+		return words.length >= 12 && this.noteText.includes(words);
 	}
 
 	/** Every row shown, grouped by item under the person's name. */
@@ -262,8 +273,22 @@ export class EverythingModal extends SuggestModal<AboutRow> {
 /** Picks a person, place or idea from every record, then shows everything about them. */
 export function pickEverything(plugin: ClipsPlugin): void {
 	const hubs = plugin.knowledge.hubs();
-	if (!hubs.length) return void new Notice("No people or ideas yet. They come from Analyze in the Obsi apps.");
+	if (!hubs.length) return void new Notice("No people or ideas yet. Analyze a book, video or lesson in ObsiTube, ObsiRead or ObsiLearn and they show here.");
+	// A name selected in the note: go straight to it.
+	const ed = plugin.target.view()?.editor;
+	const named = ed?.getSelection().trim() ? hubUnderCursor(plugin, ed) : null;
+	if (named) return void new EverythingModal(plugin, named).open();
 	new HubPicker(plugin, hubs).open();
+}
+
+/** The person, place or idea the selection or the word under the cursor names. */
+export function hubUnderCursor(plugin: ClipsPlugin, editor: Editor): EntityHub | null {
+	const k = plugin.knowledge;
+	if (!k.ready || !k.size) return null;
+	const cur = editor.getCursor();
+	const range = editor.wordAt(cur);
+	const word = range ? editor.getRange(range.from, range.to) : "";
+	return hubAt(k.hubs(), editor.getSelection().slice(0, 200), editor.getLine(cur.line), word);
 }
 
 class HubPicker extends FuzzySuggestModal<EntityHub> {
@@ -273,6 +298,12 @@ class HubPicker extends FuzzySuggestModal<EntityHub> {
 	) {
 		super(plugin.app);
 		this.setPlaceholder("Everything about a person, place or idea");
+		this.emptyStateText = "No person, place or idea by that name in what the apps analysed.";
+		this.setInstructions([
+			{ command: "↑↓", purpose: "navigate" },
+			{ command: "↵", purpose: "show everything" },
+			{ command: "esc", purpose: "close" },
+		]);
 	}
 
 	getItems(): EntityHub[] {
@@ -354,6 +385,7 @@ export class AskModal extends Modal {
 	private out!: HTMLElement;
 	private answer: Answer | null = null;
 	private sources: Source[] = [];
+	private nums: number[] = [];
 	private busy = false;
 
 	constructor(
@@ -372,14 +404,57 @@ export class AskModal extends Modal {
 		const go = row.createEl("button", { text: "Ask", cls: "mod-cta" });
 		go.addEventListener("click", () => void this.run());
 		this.input.addEventListener("keydown", (e) => {
-			if (e.key === "Enter" && !e.isComposing) {
+			if (e.key === "Enter" && !e.isComposing && !e.ctrlKey && !e.metaKey) {
 				e.preventDefault();
 				void this.run();
 			}
 		});
 		this.out = this.contentEl.createDiv({ cls: "oc-ask-out" });
+		// The same keys as the other pickers, in Obsidian's footer.
+		const mod = Platform.isMacOS ? "cmd" : "ctrl";
+		const keys = this.modalEl.createDiv({ cls: "prompt-instructions oc-ask-keys" });
+		for (const [command, purpose] of [["↵", "ask"], [`${mod} ↵`, "insert answer with sources"], ["esc", "close"]]) {
+			const i = keys.createDiv({ cls: "prompt-instruction" });
+			i.createSpan({ cls: "prompt-instruction-command", text: command });
+			i.createSpan({ text: purpose });
+		}
+		this.scope.register(["Mod"], "Enter", (e) => {
+			e.preventDefault();
+			this.insertAll();
+			return false;
+		});
 		if (this.question.trim()) void this.run();
-		else this.input.focus();
+		else {
+			this.showRecent();
+			this.input.focus();
+		}
+	}
+
+	/** Questions you asked before: one tap shows the kept answer again, nothing sent. */
+	private showRecent() {
+		const recent = recentAnswers(this.plugin.data.asks);
+		if (!recent.length) {
+			this.status(this.plugin.knowledge.size ? `Ask about ${plural(this.plugin.knowledge.size, "item")} the apps analysed. "Who is…" and "which book mentions…" need no AI.` : "No records yet. Analyze a book, video or lesson in an Obsi app, then ask about it here.");
+			return;
+		}
+		this.out.empty();
+		this.out.createDiv({ cls: "oc-ask-head", text: "Asked before" });
+		const list = this.out.createDiv({ cls: "oc-ask-recent" });
+		for (const a of recent) {
+			const row = list.createEl("button", { cls: "oc-ask-past", attr: { "aria-label": `Show the answer to: ${a.q}` } });
+			row.createSpan({ text: a.q });
+			row.createSpan({ cls: "oc-meta", text: new Date(a.t).toLocaleDateString() });
+			row.addEventListener("click", () => {
+				this.input.value = a.q;
+				this.show({ text: a.a, sources: a.s, ai: true }, `Asked on ${new Date(a.t).toLocaleDateString()}. Nothing was sent.`);
+			});
+		}
+	}
+
+	/** Puts the answer and its sources in the note, the same as the button. */
+	private insertAll() {
+		if (!this.answer || !this.sources.length) return void new Notice("Ask first, then this puts the answer in your note.");
+		if (putText(this.plugin, this.markdown(this.nums))) this.close();
 	}
 
 	private status(text: string) {
@@ -417,7 +492,7 @@ export class AskModal extends Modal {
 		// 3. AI, with only these snippets.
 		this.status(`Asking AI with ${plural(used.length, "snippet")}…`);
 		const text = await plugin.ai.ask(ASK_SYSTEM, user, 400);
-		if (!text) return this.show({ text: `AI did not answer${plugin.ai.lastError ? ": " + plugin.ai.lastError : "."} Here is what comes closest.`, sources: refs, ai: false }, "");
+		if (!text) return this.show({ text: `AI did not answer${plugin.ai.lastError ? ": " + plugin.ai.lastError : "."} Check AI in Clips settings, or ask again. Here is what comes closest.`, sources: refs, ai: false }, "");
 		const answer: Answer = { text, sources: refs, ai: true };
 		keepAnswer(plugin.data.asks, key, { q, a: text, s: refs, t: Date.now() });
 		plugin.saveSoon();
@@ -428,6 +503,8 @@ export class AskModal extends Modal {
 		this.answer = a;
 		this.sources = [];
 		const nums: number[] = [];
+		this.nums = nums;
+		const noteText = (this.plugin.target.view()?.editor.getValue() ?? "").toLowerCase();
 		a.sources.forEach((ref, n) => {
 			const s = sourceOf(this.plugin, ref);
 			if (s) {
@@ -452,7 +529,10 @@ export class AskModal extends Modal {
 				row.createSpan({ cls: "oc-ask-num", text: String(nums[i]) });
 				const body = row.createDiv({ cls: "oc-ask-body" });
 				body.createDiv({ cls: "oc-ask-text", text: cut(s.text, 280) });
-				body.createDiv({ cls: "oc-meta", text: s.label });
+				const meta = body.createDiv({ cls: "oc-meta" });
+				meta.createSpan({ text: s.label });
+				const words = s.text.trim().toLowerCase().slice(0, 60);
+				if (words.length >= 12 && noteText.includes(words)) meta.createSpan({ cls: "oc-used is-used", text: "In this note" });
 				const btn = row.createEl("button", { text: "Insert", attr: { "aria-label": "Insert this source as a citation" } });
 				btn.addEventListener("click", () => {
 					if (putText(this.plugin, s.cite(fromPath(this.plugin)))) this.close();
@@ -460,6 +540,10 @@ export class AskModal extends Modal {
 			});
 		}
 		const bar = this.out.createDiv({ cls: "modal-button-container" });
+		if (a.ai) {
+			const copy = bar.createEl("button", { text: "Copy answer" });
+			copy.addEventListener("click", () => void copyText(this.markdown(nums) || a.text));
+		}
 		if (this.sources.length) {
 			const ins = bar.createEl("button", { text: a.ai ? "Insert answer with sources" : "Insert sources", cls: "mod-cta" });
 			ins.addEventListener("click", () => {
