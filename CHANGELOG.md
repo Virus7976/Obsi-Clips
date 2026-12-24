@@ -1,6 +1,6 @@
 # What's new
 
-## Not released yet
+## 1.4.0 (24 Dec 2026)
 
 - Sidebar Jump drives the library: j and k stop on each clip, Enter puts it in your note, h and l fold a group, and it starts on the clip you were on.
 - Sidebar Jump also steps through Gather, Tidy clips, a clip's uses, Ask's sources and What's new, and starts on your last clip in the side panel.
