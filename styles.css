@@ -1193,3 +1193,18 @@ button.oc-analysis-btn { display: inline-flex; align-items: center; gap: 4px; pa
 .oc-gather-src:has(.oc-gather-icon) { display: flex; align-items: center; gap: 4px; }
 .oc-gather-icon { display: flex; flex: none; }
 .oc-gather-icon svg { width: 12px; height: 12px; }
+
+/* Ask: a question answered from what the apps learned, with numbered sources. */
+.oc-ask-row { display: flex; gap: var(--size-4-2); }
+.oc-ask-input { flex: 1; }
+.oc-ask-out { margin-top: var(--size-4-3); }
+.oc-ask-status { color: var(--text-muted); font-size: var(--font-ui-small); margin-bottom: var(--size-4-2); }
+.oc-ask-answer { line-height: 1.55; user-select: text; margin: 0 0 var(--size-4-3); }
+.oc-ask-ref { color: var(--text-accent); font-size: 0.75em; padding: 0 1px; }
+.oc-ask-head { font-size: var(--font-ui-small); font-weight: var(--font-semibold); color: var(--text-muted); margin-bottom: var(--size-4-1); }
+.oc-ask-sources { display: flex; flex-direction: column; gap: var(--size-4-2); max-height: 40vh; overflow-y: auto; }
+.oc-ask-source { display: flex; gap: var(--size-4-2); align-items: flex-start; }
+.oc-ask-num { flex: none; min-width: 1.6em; text-align: center; color: var(--text-accent); font-size: var(--font-ui-small); font-variant-numeric: tabular-nums; padding-top: 2px; }
+.oc-ask-body { flex: 1; min-width: 0; }
+.oc-ask-text { line-height: 1.45; user-select: text; }
+.oc-ask-source button { flex: none; }

@@ -45,6 +45,18 @@ Analyses
 - Filter and group the library by person or idea, or search `about:name`. `is:analysed` shows the clips with a take.
 - The analysis, its map and the people notes quote the source. They are no longer read as clips.
 
+What the apps learned
+- When ObsiTube, ObsiRead or ObsiLearn analyse something, they also save what they learned as a small file in Obsi/<App>/Knowledge. Clips reads these by itself, a few at a time, and keeps up when they change. Nothing is analysed again.
+- **Find and cite** lists their claims, quotes, part and section summaries, and people and ideas. Each says where it is from (Sapiens · ch. 4, Breach talk · 12:40) and cites with a link to the item's note. A video's time links to that second.
+- A quote that is already one of your highlights shows once, as your clip.
+- A highlight's take comes from this file when there is one, instead of from the analysis note.
+- **Everything about a person, place or idea**: pick one in Find and cite, or use the new command. It lists every book, video and lesson that names them, with what each says and the quotes, ready to cite. Shift+Enter cites all of it.
+- **Ask a question**: a new command, and the first row in Find and cite when you type a question. Only when AI is set up in Clips.
+- Ask looks in your records first. "Who is X", "which book mentions X", "who wrote X" and "what is X about" are answered with no AI.
+- Anything else sends only the 4 to 6 best snippets to AI, about 1,200 words at most, and the answer cites them by number.
+- Each source has Insert. **Insert answer with sources** puts the answer and its numbered sources in your note.
+- Answers are kept, so the same question costs nothing again until the item is analysed again.
+
 Ties between clips
 - **Related clips**: `r` on a clip, or its menu. Clips that share people, ideas or tags, best first, other sources first. No AI.
 - **Clips for today**: a few clips you have not used for a while, the same all day, in the side bar when no note is open. Search `is:today`.

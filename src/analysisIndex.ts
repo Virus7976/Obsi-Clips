@@ -37,6 +37,11 @@ export class AnalysisIndex extends Events {
 	private timer = 0;
 	private stopped = false;
 	ready = false;
+	/**
+	 * What the app's knowledge record (its JSON) makes of a highlight in an item note, when there is one. It is
+	 * preferred over the analysis note's take: the same analysis, read from data instead of Markdown.
+	 */
+	fromRecord: (item: string, block: string) => { take: string; about: Entity[] } | null = () => null;
 
 	constructor(
 		private app: App,
@@ -131,14 +136,18 @@ export class AnalysisIndex extends Events {
 		const clipsOf = new Map<string, Clip[]>();
 		for (const c of clips) {
 			c.analysis = undefined;
-			if (!this.byItem.size) continue;
 			for (const p of c.places) {
 				if (!p.blockId) continue;
 				const info = this.byItem.get(p.path);
-				const t = info?.takes.get(p.blockId.toLowerCase());
-				if (!info || !t) continue;
-				c.analysis = { take: t.take, about: t.about, note: info.path, map: info.map };
-				for (const e of t.about) {
+				const md = info?.takes.get(p.blockId.toLowerCase());
+				const json = this.fromRecord(p.path, p.blockId);
+				if (!md && !json) continue;
+				// The record's take wins; people either one names count.
+				const about = [...(json?.about ?? [])];
+				for (const e of md?.about ?? []) if (!about.some((x) => x.path === e.path)) about.push(e);
+				for (const e of json?.about ?? []) if (!this.entities.has(e.path)) this.entities.set(e.path, e);
+				c.analysis = { take: json?.take || md?.take || "", about, note: info?.path ?? "", map: info?.map ?? "" };
+				for (const e of about) {
 					let list = clipsOf.get(e.path);
 					if (!list) clipsOf.set(e.path, (list = []));
 					list.push(c);

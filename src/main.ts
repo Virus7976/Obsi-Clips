@@ -5,7 +5,7 @@ import { badgeExtension, badgePostProcessor, redrawBadges } from "./badges";
 import { appendTo, originalLink, Target, wayById, wayString, wayText, wayTextNow } from "./insert";
 import { LIBRARY_VIEW, LibraryView } from "./library";
 import { ClipSuggest, SetupModal, TidyModal } from "./modals";
-import { queryCtx, type Clip, type Place, type Query } from "./model";
+import { queryCtx, type Clip, type Entity, type Place, type Query } from "./model";
 import { AnalysisIndex } from "./analysisIndex";
 import { dailyPicks, dayKey } from "./review";
 import { noteName, obsiNote, readObsi } from "./obsiFile";
@@ -24,6 +24,9 @@ import { NotePicker, UsesModal } from "./ui";
 import { clipAtCursor, colourFor, ColourKeys, gather, goToEntity, isWebNote, makeClipNote, nameColours, openWriting, recolour, saveFor, waitingHere, watchWritingNotes } from "./tools";
 import { colourLabel } from "./colours";
 import { openFind } from "./findModal";
+import { KnowledgeStore } from "./knowledgeStore";
+import { entityKind, isKnowledgePath, takeFor } from "./knowledge";
+import { AskModal, pickEverything } from "./knowledgeUi";
 
 export default class ClipsPlugin extends Plugin {
 	data!: PluginData;
@@ -31,6 +34,8 @@ export default class ClipsPlugin extends Plugin {
 	ai!: Ai;
 	meaning!: MeaningIndex;
 	analysis!: AnalysisIndex;
+	/** What the Obsi apps learned about each item: Obsi/<App>/Knowledge/*.json. */
+	knowledge!: KnowledgeStore;
 	/** The words you gave your highlight colours, here and in the Obsi apps. */
 	colours!: ColourKeys;
 	target!: Target;
@@ -51,6 +56,30 @@ export default class ClipsPlugin extends Plugin {
 		this.ai = new Ai(this.app, () => this.data, () => this.saveSoon());
 		const dir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/clips`;
 		this.analysis = new AnalysisIndex(this.app, () => this.store.clips);
+		const vault = this.app.vault;
+		this.knowledge = new KnowledgeStore(
+			{
+				files: () => vault.getFiles().filter((f) => isKnowledgePath(f.path)).map((f) => ({ path: f.path, size: f.stat.size })),
+				read: async (path) => {
+					const f = vault.getFileByPath(path);
+					return f ? vault.cachedRead(f) : null;
+				},
+				size: (path) => vault.getFileByPath(path)?.stat.size ?? -1,
+			},
+			// Takes from a record go on its clips, and every list draws again.
+			() => this.analysis.trigger("change"),
+		);
+		this.analysis.fromRecord = (item, block) => {
+			const rec = this.knowledge.forNote(item);
+			const t = rec ? takeFor(rec, block) : null;
+			if (!t) return null;
+			const about: Entity[] = [];
+			for (const e of t.ents) {
+				const f = e.note ? vault.getFileByPath(e.note) : null;
+				if (f) about.push({ path: f.path, name: e.n, kind: entityKind(e.k) });
+			}
+			return { take: t.take, about };
+		};
 		this.store = new ClipStore({ app: this.app, data: this.data, saveSoon: () => this.saveSoon(), dir, onMerged: (clips) => this.analysis.join(clips) });
 		this.meaning = new MeaningIndex(this.app, dir, () => this.settings.index, () => this.store.clips);
 		queryCtx.today = () => new Set(this.todayClips().map((c) => c.id));
@@ -79,17 +108,20 @@ export default class ClipsPlugin extends Plugin {
 		}));
 		this.target.onBack = () => void this.backUnder(this.under);
 		this.registerEvent(this.app.vault.on("modify", (f) => {
+			if (f instanceof TFile && f.extension === "json") this.knowledge.changed(f.path);
 			if (!(f instanceof TFile) || f.extension !== "md") return;
 			this.store.noteChanged(f.path);
 			this.colours.changed(f.path);
 		}));
 		this.registerEvent(this.app.vault.on("create", (f) => {
+			if (f instanceof TFile && f.extension === "json") this.knowledge.changed(f.path);
 			if (!(f instanceof TFile) || f.extension !== "md") return;
 			this.store.noteChanged(f.path);
 			this.colours.changed(f.path);
 		}));
 		this.registerEvent(this.app.vault.on("delete", (f) => {
 			if (!(f instanceof TFile)) return;
+			this.knowledge.removed(f.path);
 			this.store.noteDeleted(f.path);
 			this.colours.changed(f.path);
 			this.analysis.noteGone(f.path);
@@ -97,6 +129,7 @@ export default class ClipsPlugin extends Plugin {
 		watchWritingNotes(this);
 		this.registerEvent(this.app.vault.on("rename", (f, old) => {
 			if (f instanceof TFile) {
+				this.knowledge.renamed(f.path, old);
 				this.store.noteRenamed(f.path, old);
 				this.colours.changed(f.path);
 				this.colours.changed(old);
@@ -147,6 +180,7 @@ export default class ClipsPlugin extends Plugin {
 		this.colours.stop();
 		this.meaning.stop();
 		this.analysis.stop();
+		this.knowledge.stop();
 		window.clearTimeout(this.saveTimer);
 		// Only write what changed here: an untouched copy must not undo what another device synced.
 		if (this.unsaved) void this.saveData(this.data);
@@ -225,6 +259,8 @@ export default class ClipsPlugin extends Plugin {
 		this.afterBuild(fresh);
 		// Built again once Obsidian has read every note's details (the resolved event), in case some were missing now.
 		void this.analysis.build();
+		// What the apps learned: read a few files at a time, after everything else has started.
+		void this.knowledge.load();
 		void this.colours.load();
 		// A .obsi file dropped into the vault: offer to make its clip note. Only from now on: Obsidian sends a
 		// create for every file while it opens the vault.
@@ -353,6 +389,21 @@ export default class ClipsPlugin extends Plugin {
 			},
 		});
 		this.addCommand({ id: "go-to-person", name: "Go to a person, place or idea", callback: () => goToEntity(this) });
+		this.addCommand({ id: "everything-about", name: "Show everything about a person, place or idea", callback: () => pickEverything(this) });
+		this.addCommand({
+			id: "ask",
+			name: "Ask a question",
+			icon: "message-circle-question",
+			checkCallback: (checking) => {
+				if (!this.ai.usable()) return false;
+				if (!checking) {
+					const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+					if (view) this.target.track(view.leaf);
+					new AskModal(this, view?.getMode() === "source" ? view.editor.getSelection().trim().slice(0, 300) : "").open();
+				}
+				return true;
+			},
+		});
 		this.addCommand({
 			id: "open-original-here",
 			name: "Open the original of the clip at the cursor",

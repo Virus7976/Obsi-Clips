@@ -8,6 +8,8 @@ import { clip as cut } from "./text";
 import { kindIcon, kindName, markText, usedLabel } from "./ui";
 import { forTag, isFor } from "./writing";
 import { rowMenu } from "./rowMenu";
+import { ASK_KEYS, ASK_PROVIDER, askItem, KR_ENTITY, KR_ENTITY_KEYS, KR_KEYS, KR_PROVIDER, knowledgeItems, mayMatch } from "./knowledgeUi";
+import { looksLikeQuestion } from "./ask";
 
 /** The note you write in, as plain data for other plugins and for ranking. */
 export function noteContext(plugin: ClipsPlugin, f: TFile | null): FindContext {
@@ -65,6 +67,8 @@ export class FindModal extends SuggestModal<Row> {
 	private note: NoteCtx;
 	private clipItems = new Map<string, FindItem>();
 	private others: Row[] = [];
+	/** Rows from knowledge records: many, so checked quickly before the full match. */
+	private known: Row[] = [];
 	private keysFor = new Map<string, Partial<Record<FindMode, string>>>();
 	private shownKeys = "";
 	/** You moved off the first row (keys or pointer) since you last typed: a refresh keeps your row. */
@@ -85,6 +89,14 @@ export class FindModal extends SuggestModal<Row> {
 		this.ctx = noteContext(plugin, f);
 		this.note = noteCtx(this.ctx);
 		this.keysFor.set("clips", clipKeys(plugin));
+		this.keysFor.set(KR_PROVIDER, KR_KEYS);
+		this.keysFor.set(KR_ENTITY, KR_ENTITY_KEYS);
+		this.keysFor.set(ASK_PROVIDER, ASK_KEYS);
+		// What the apps learned (knowledge records): claims, quotes, summaries, people and ideas. Already in memory.
+		for (const { item, provider } of knowledgeItems(plugin)) {
+			if (opts.pick && !item.block) continue;
+			this.known.push({ item, provider, score: 0, ranges: [], rel: relevance(item, this.note) });
+		}
 		if (!opts.pick) {
 			for (const mode of ["shift", "alt", "mod"] as const) {
 				this.scope.register([mode === "mod" ? "Mod" : mode === "shift" ? "Shift" : "Alt"], "Enter", (e) => {
@@ -209,7 +221,17 @@ export class FindModal extends SuggestModal<Row> {
 			const m = matchItem(r.item, s, Date.now(), colourOf);
 			if (m) rows.push({ ...r, score: m.score, ranges: m.ranges });
 		}
+		// With nothing typed, only the records about this note; with words, a quick check first.
+		const words = s.words.toLowerCase().split(/\s+/).filter(Boolean);
+		for (const r of this.known) {
+			if (skip?.has(r.item.id)) continue;
+			if (searching ? !mayMatch(r.item, words) : r.rel <= 0) continue;
+			const m = matchItem(r.item, s, Date.now(), colourOf);
+			if (m) rows.push({ ...r, score: m.score, ranges: m.ranges });
+		}
 		const out = rankRows(mergeRows(rows), searching).slice(0, this.limit);
+		// A question, with AI set up: the first row asks it.
+		if (!this.opts.pick && looksLikeQuestion(query) && plugin.ai.usable()) out.unshift({ item: askItem(plugin, query), provider: ASK_PROVIDER, score: 0, ranges: [], rel: 0 });
 		this.showKeys(out[0]);
 		return out;
 	}
@@ -255,9 +277,11 @@ export class FindModal extends SuggestModal<Row> {
 	private async cite(r: Row, mode: FindMode) {
 		const editor: Editor | undefined = this.view?.editor;
 		// A clip finds its own note, or asks for one. Another plugin's item needs the note you write in.
-		if (r.provider !== "clips" && !editor) return void new Notice("Open the note you write in first.");
+		// Asking and showing everything about someone need no note.
+		const free = r.provider === "clips" || r.provider === ASK_PROVIDER || (r.provider === KR_ENTITY && mode === "enter");
+		if (!free && !editor) return void new Notice("Open the note you write in first.");
 		try {
-			if (this.view && r.provider !== "clips") {
+			if (this.view && !free) {
 				this.app.workspace.setActiveLeaf(this.view.leaf, { focus: true });
 			}
 			await r.item.cite(editor as Editor, mode);

@@ -1,5 +1,6 @@
 import { EMPTY_QUERY, type ClipState, type Query } from "./model";
 import { DEFAULT_LINK_TEXT, PRESET_WAYS, waysFrom, waysFromOld, type Way } from "./ways";
+import { answersFrom, type SavedAnswer } from "./ask";
 
 export type InsertFormat = "quote" | "embed" | "plain";
 export type PanelLook = "calm" | "detailed" | "text";
@@ -206,6 +207,8 @@ export interface PluginData {
 	welcomed: boolean;
 	/** Kept AI results, so nothing is asked twice. */
 	memo: { words: Record<string, string[]>; picks: Record<string, string[]>; tags: Record<string, string[]>; tagged: string[] };
+	/** Answers to Ask, kept so the same question on the same records is never asked again. At most 200. */
+	asks: Record<string, SavedAnswer>;
 }
 
 export const EMPTY_DATA: PluginData = {
@@ -214,6 +217,7 @@ export const EMPTY_DATA: PluginData = {
 	seenVersion: "",
 	welcomed: false,
 	memo: { words: {}, picks: {}, tags: {}, tagged: [] },
+	asks: {},
 };
 
 /** The words each choice may be. A saved value that is not one of them goes back to the default. */
@@ -330,6 +334,7 @@ export function mergeData(raw: unknown): PluginData {
 		seenVersion: typeof d.seenVersion === "string" ? d.seenVersion : "",
 		welcomed: d.welcomed === true,
 		memo: { words: listsFrom(memo.words), picks: listsFrom(memo.picks), tags: listsFrom(memo.tags), tagged: Array.isArray(memo.tagged) ? memo.tagged.filter((x): x is string => typeof x === "string") : [] },
+		asks: answersFrom(d.asks),
 	};
 }
 
