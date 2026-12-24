@@ -8,6 +8,7 @@ import { clip as cut } from "./text";
 import { kindIcon, kindName, markText, usedLabel } from "./ui";
 import { forTag, isFor } from "./writing";
 import { rowMenu } from "./rowMenu";
+import { pickerKeys } from "./jump";
 import { ASK_KEYS, ASK_PROVIDER, askItem, KR_ENTITY, KR_ENTITY_KEYS, KR_KEYS, KR_PROVIDER, knowledgeItems, mayMatch } from "./knowledgeUi";
 import { looksLikeQuestion } from "./ask";
 
@@ -180,7 +181,7 @@ export class FindModal extends SuggestModal<Row> {
 	private showKeys(row: Row | undefined) {
 		const provider = row?.provider ?? "clips";
 		if (this.opts.pick) {
-			if (this.shownKeys !== "pick") this.setInstructions([{ command: "↵", purpose: "add" }]);
+			if (this.shownKeys !== "pick") this.setInstructions(pickerKeys("add"));
 			this.shownKeys = "pick";
 			return;
 		}
@@ -188,8 +189,9 @@ export class FindModal extends SuggestModal<Row> {
 		this.shownKeys = provider;
 		const keys = this.keysFor.get(provider) ?? {};
 		const mod = Platform.isMacOS ? "cmd" : "ctrl";
-		const names: [FindMode, string][] = [["enter", "↵"], ["shift", "shift ↵"], ["alt", "alt ↵"], ["mod", `${mod} ↵`]];
-		this.setInstructions(names.filter(([m]) => keys[m]).map(([m, command]) => ({ command, purpose: keys[m] ?? "" })));
+		const names: [FindMode, string][] = [["shift", "shift ↵"], ["alt", "alt ↵"], ["mod", `${mod} ↵`]];
+		// The same words as Obsidian's quick switcher: ↑↓ to navigate, what each key does for this row, esc to dismiss.
+		this.setInstructions(pickerKeys(keys.enter ?? "", names.filter(([m]) => keys[m]).map(([m, command]) => ({ command, purpose: keys[m] ?? "" }))));
 	}
 
 	private clipItem(c: Clip): FindItem {

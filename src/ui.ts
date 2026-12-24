@@ -7,6 +7,7 @@ import type { RelatedClip } from "./analysisIndex";
 import { PartPicker } from "./picker";
 import { DEEP_ALL, DEEP_MAX, deepFind } from "./deep";
 import { firstWordAt, plural, rankTags, startBefore, type Range } from "./text";
+import { jumpLabel, jumpOpen, jumpRow, pickerKeys } from "./jump";
 
 export const kindName = (k: Kind) => KINDS.find((x) => x.id === k)?.name.replace(/s$/, "") ?? k;
 
@@ -89,6 +90,8 @@ export interface CardOptions {
 	onOpen?: () => void;
 	selected?: boolean;
 	onSelect?: (on: boolean) => void;
+	/** A row for Sidebar Jump: j/k stop on the card, and Enter puts it in your note, as the card's own Enter does. */
+	jump?: boolean;
 }
 
 /** One clip as a card: colour bar, text, note, details, tags and actions. */
@@ -105,12 +108,17 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	card.dataset.id = c.id;
 	card.tabIndex = 0;
 	card.setAttr("role", "article");
+	// Its name for Sidebar Jump's f and t. A row of its own only where asked: the side panel's rows keep their own keys.
+	card.setAttr("data-sidebar-jump-label", jumpLabel(c.text));
+	if (o.jump) jumpRow(card);
 	if (p.color) card.dataset.color = p.color;
 	if (o.onSelect) {
 		const box = card.createEl("input", { cls: "oc-select", attr: { type: "checkbox", "aria-label": "Select" } });
 		box.checked = !!o.selected;
 		box.addEventListener("click", (e) => e.stopPropagation());
 		box.addEventListener("change", () => o.onSelect?.(box.checked));
+		// While selecting, Enter ticks the clip, as a tap does.
+		if (o.jump) jumpOpen(box);
 	}
 	const main = card.createDiv({ cls: "oc-card-main" });
 	const text = main.createDiv({ cls: "oc-text" });
@@ -204,7 +212,8 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	}
 
 	const actions = card.createDiv({ cls: "oc-actions" });
-	iconButton(actions, "corner-down-left", "Put in note", () => plugin.pickPart(c), "oc-put");
+	const put = iconButton(actions, "corner-down-left", "Put in note", () => plugin.pickPart(c), "oc-put");
+	if (o.jump && !o.onSelect) jumpOpen(put);
 	iconButton(actions, "copy", "Copy", () => void plugin.copyClip(c));
 	iconButton(actions, st.star ? "star-off" : "star", st.star ? "Unstar" : "Star", () => plugin.toggleStar(c));
 	iconButton(actions, "more-horizontal", "More", (e) => clipMenu(plugin, c, e));
@@ -375,12 +384,12 @@ export class RelatedModal extends SuggestModal<RelatedClip> {
 	) {
 		super(plugin.app);
 		this.setPlaceholder("Clips related to this one");
-		this.setInstructions([
-			{ command: "↵", purpose: "pick words" },
-			{ command: "shift ↵", purpose: "put all in" },
-			{ command: Platform.isMacOS ? "cmd ↵" : "ctrl ↵", purpose: "copy" },
-			{ command: "esc", purpose: "close" },
-		]);
+		this.setInstructions(
+			pickerKeys("pick words", [
+				{ command: "shift ↵", purpose: "put all in" },
+				{ command: Platform.isMacOS ? "cmd ↵" : "ctrl ↵", purpose: "copy" },
+			]),
+		);
 		// The same keys as Insert a clip: Shift+Enter puts the whole clip in, Ctrl+Enter copies it.
 		for (const mod of ["Shift", "Mod"] as const) {
 			this.scope.register([mod], "Enter", (e) => {
@@ -455,6 +464,7 @@ export class UsesModal extends Modal {
 		for (const u of this.clip.uses) {
 			const f = this.app.vault.getFileByPath(u.path);
 			const row = list.createEl("button", { cls: "oc-use-row", attr: { type: "button" } });
+			jumpRow(row, f?.basename ?? u.path, true);
 			setIcon(row.createSpan({ cls: "oc-use-icon" }), u.how === "embed" ? "file-input" : u.how === "link" ? "link" : "quote");
 			const body = row.createDiv({ cls: "oc-use-body" });
 			body.createDiv({ cls: "oc-use-title", text: f?.basename ?? u.path });
@@ -636,6 +646,7 @@ export class NotePicker extends FuzzySuggestModal<TFile> {
 	) {
 		super(app);
 		this.setPlaceholder(placeholder);
+		this.setInstructions(pickerKeys("pick"));
 	}
 
 	getItems(): TFile[] {
@@ -665,6 +676,7 @@ export class FolderPicker extends FuzzySuggestModal<TFolder> {
 	) {
 		super(app);
 		this.setPlaceholder("Pick a folder");
+		this.setInstructions(pickerKeys("pick"));
 	}
 
 	getItems(): TFolder[] {
@@ -690,6 +702,7 @@ export class ListPicker<T> extends FuzzySuggestModal<{ label: string; hint: stri
 	) {
 		super(app);
 		this.setPlaceholder(placeholder);
+		this.setInstructions(pickerKeys("pick"));
 	}
 
 	getItems() {

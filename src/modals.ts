@@ -6,6 +6,7 @@ import { runQuery, EMPTY_QUERY, type Clip, type Hit } from "./model";
 import { parseClips } from "./parse";
 import { clipCard, FolderPicker, kindIcon, markText, usedLabel } from "./ui";
 import { clip as cut, plural } from "./text";
+import { jumpRow, pickerKeys } from "./jump";
 
 // ---------------------------------------------------------------------------
 // Quick search: put a clip in
@@ -24,11 +25,12 @@ export class ClipSuggest extends SuggestModal<Hit> {
 		this.modalEl.addClass("oc-suggest");
 		this.setPlaceholder("Search clips, #tag, color:, from:, about:, since:7");
 		this.limit = 80;
-		this.setInstructions([
-			{ command: "↵", purpose: plugin.settings.enterPicks ? "pick words" : "put in" },
-			{ command: "shift ↵", purpose: "put all in" },
-			{ command: Platform.isMacOS ? "cmd ↵" : "ctrl ↵", purpose: "copy" },
-		]);
+		this.setInstructions(
+			pickerKeys(plugin.settings.enterPicks ? "pick words" : "put in", [
+				{ command: "shift ↵", purpose: "put all in" },
+				{ command: Platform.isMacOS ? "cmd ↵" : "ctrl ↵", purpose: "copy" },
+			]),
+		);
 		this.scope.register(["Shift"], "Enter", (e) => this.pickWith(e, "all"));
 		this.scope.register(["Mod"], "Enter", (e) => this.pickWith(e, "copy"));
 		// With no search, the clips that fit the open note come first.
@@ -134,7 +136,8 @@ export class TidyModal extends Modal {
 		const broken = this.broken();
 		const tabs = contentEl.createDiv({ cls: "oc-tabs", attr: { role: "tablist" } });
 		const tab = (id: TidyTab, label: string, n: number) => {
-			const b = tabs.createEl("button", { cls: "oc-tab" + (this.tab === id ? " is-on" : ""), attr: { type: "button", role: "tab", "aria-selected": String(this.tab === id) } });
+			const b = tabs.createEl("button", { cls: "oc-tab" + (this.tab === id ? " is-on" : ""), attr: { type: "button", role: "tab", "aria-selected": String(this.tab === id), "data-sidebar-jump-tab": "" } });
+			if (this.tab === id) b.setAttr("aria-current", "page");
 			b.createSpan({ text: label });
 			b.createSpan({ cls: "oc-fchip-n", text: String(n) });
 			b.addEventListener("click", () => {
@@ -146,7 +149,7 @@ export class TidyModal extends Modal {
 		tab("near", "Near copies", near.length);
 		tab("untagged", "No tags", untagged.length);
 		tab("broken", "Broken links", broken.length);
-		const body = contentEl.createDiv({ cls: "oc-tidy-body" });
+		const body = contentEl.createDiv({ cls: "oc-tidy-body", attr: { "data-sidebar-jump-scroll": "" } });
 		const none = (t: string) => body.createDiv({ cls: "oc-muted oc-pad", text: t });
 
 		if (this.tab === "same") {
@@ -154,6 +157,7 @@ export class TidyModal extends Modal {
 			if (!same.length) none("No clip is saved twice.");
 			for (const c of same.slice(0, 200)) {
 				const box = body.createDiv({ cls: "oc-tidy-item" });
+				jumpRow(box, c.text);
 				box.createDiv({ cls: "oc-tidy-text", text: cut(c.text, 220) });
 				const row = box.createDiv({ cls: "oc-tidy-places" });
 				for (const p of c.places) row.createEl("button", { cls: "oc-chip", text: this.plugin.store.titleOf(p.path), attr: { type: "button" } }).addEventListener("click", () => {
@@ -171,10 +175,11 @@ export class TidyModal extends Modal {
 				const box = body.createDiv({ cls: "oc-tidy-pair" });
 				for (const c of [ca, cb]) {
 					const side = box.createDiv({ cls: "oc-tidy-side" });
+					jumpRow(side, c.text);
 					side.createDiv({ cls: "oc-tidy-text", text: cut(c.text, 200) });
 					side.createDiv({ cls: "oc-meta", text: `${c.source} · ${usedLabel(c)}` });
 					const row = side.createDiv({ cls: "oc-tidy-places" });
-					row.createEl("button", { cls: "oc-chip", text: "Open", attr: { type: "button" } }).addEventListener("click", () => {
+					row.createEl("button", { cls: "oc-chip", text: "Open", attr: { type: "button", "data-sidebar-jump-open": "" } }).addEventListener("click", () => {
 						this.close();
 						void this.plugin.openPlace(c);
 					});
@@ -195,12 +200,13 @@ export class TidyModal extends Modal {
 					new Notice("Use More, Select clips, then Tags.");
 				});
 			}
-			for (const c of untagged.slice(0, 60)) clipCard(body, this.plugin, c, { compact: true });
+			for (const c of untagged.slice(0, 60)) clipCard(body, this.plugin, c, { compact: true, jump: true });
 		} else {
 			body.createDiv({ cls: "oc-tidy-help", text: "Links and embeds to a clip block that no longer exists, so they show nothing." });
 			if (!broken.length) none("No broken clip links.");
 			for (const b of broken.slice(0, 200)) {
 				const row = body.createEl("button", { cls: "oc-use-row", attr: { type: "button" } });
+				jumpRow(row, b.from.replace(/\.md$/, ""), true);
 				setIcon(row.createSpan({ cls: "oc-use-icon" }), "unlink");
 				const t = row.createDiv({ cls: "oc-use-body" });
 				t.createDiv({ cls: "oc-use-title", text: b.from.replace(/\.md$/, "") });

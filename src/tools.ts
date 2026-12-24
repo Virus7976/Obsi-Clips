@@ -10,6 +10,7 @@ import { toClipNote } from "./webclip";
 import { forTag, isForTag, isMadeNote, noteName, rememberRecent, renameForKeys, renameForTags, renameRecent, waitingFor, withFor, withoutFor, writingNotes, gatherByFor, type GatherBy, type WritingNote } from "./writing";
 import { plural } from "./text";
 import { rowMenu } from "./rowMenu";
+import { jumpGroup, jumpOpen, jumpRow, pickerKeys } from "./jump";
 import { loadItems, REL, relevance, type FindItem } from "./find";
 import { FindModal, noteContext, noteCtx, providers } from "./findModal";
 
@@ -84,11 +85,7 @@ export class ColourPicker extends FuzzySuggestModal<ColourItem> {
 	) {
 		super(plugin.app);
 		this.setPlaceholder(placeholder);
-		this.setInstructions([
-			{ command: "↑↓", purpose: "move" },
-			{ command: "↵", purpose: "pick" },
-			{ command: "esc", purpose: "close" },
-		]);
+		this.setInstructions(pickerKeys("pick"));
 	}
 
 	getItems(): ColourItem[] {
@@ -285,11 +282,7 @@ class EntityPicker extends FuzzySuggestModal<EntityItem> {
 	) {
 		super(plugin.app);
 		this.setPlaceholder("Go to a person, place or idea");
-		this.setInstructions([
-			{ command: "↵", purpose: "open note" },
-			{ command: MOD_ENTER, purpose: "show clips" },
-			{ command: "esc", purpose: "close" },
-		]);
+		this.setInstructions(pickerKeys("open the note", [{ command: MOD_ENTER, purpose: "show its clips" }]));
 		this.scope.register(["Mod"], "Enter", (e) => {
 			e.preventDefault();
 			const chooser = (this as unknown as { chooser?: { values?: FuzzyMatch<EntityItem>[]; selectedItem?: number } }).chooser;
@@ -455,7 +448,7 @@ export class GatherModal extends Modal {
 					this.draw();
 				});
 			});
-		const list = el.createDiv({ cls: "oc-gather-list" });
+		const list = el.createDiv({ cls: "oc-gather-list", attr: { "data-sidebar-jump-scroll": "" } });
 		const row = (e: GatherEntry) => {
 			const c = e.clip;
 			const it = e.item;
@@ -463,6 +456,8 @@ export class GatherModal extends Modal {
 			const color = c ? c.places[0]?.color : it?.color;
 			if (color) row.dataset.color = color;
 			const box = row.createEl("input", { attr: { type: "checkbox" } });
+			jumpRow(row, c ? c.text : (it?.title ?? ""));
+			jumpOpen(box);
 			box.checked = this.picked.has(e.id);
 			box.addEventListener("change", () => {
 				if (box.checked) this.picked.add(e.id);
@@ -482,11 +477,11 @@ export class GatherModal extends Modal {
 		// What you saved for this note while reading comes first, under its own heading, in the order you saved it.
 		const saved = this.entries.filter((e) => this.saved.has(e.id));
 		if (saved.length) {
-			list.createDiv({ cls: "oc-gather-head is-saved", text: `Saved for this note · ${saved.length}` });
+			jumpGroup(list.createDiv({ cls: "oc-gather-head is-saved", text: `Saved for this note · ${saved.length}` }));
 			for (const e of saved) row(e);
 		}
 		for (const g of groupNamed(this.entries.filter((e) => !this.saved.has(e.id)), (e) => this.groupOf(e))) {
-			list.createDiv({ cls: "oc-gather-head", text: `${g.name} · ${g.clips.length}` });
+			jumpGroup(list.createDiv({ cls: "oc-gather-head", text: `${g.name} · ${g.clips.length}` }));
 			for (const e of g.clips) row(e);
 		}
 		if (!this.entries.length) list.createDiv({ cls: "oc-gather-head", text: "Nothing fits this note yet. Find more adds anything you saved." });
@@ -668,11 +663,7 @@ class SaveForPicker extends FuzzySuggestModal<TFile> {
 		super(plugin.app);
 		this.recent = plugin.settings.writingRecent;
 		this.setPlaceholder("Save for which note?");
-		this.setInstructions([
-			{ command: "↑↓", purpose: "move" },
-			{ command: "↵", purpose: "save for it" },
-			{ command: "esc", purpose: "close" },
-		]);
+		this.setInstructions(pickerKeys("save for it"));
 	}
 
 	getItems(): TFile[] {
@@ -844,11 +835,7 @@ export class WritingModal extends FuzzySuggestModal<WritingNote<Clip>> {
 	) {
 		super(plugin.app);
 		this.setPlaceholder("Find a note to write in");
-		this.setInstructions([
-			{ command: "↵", purpose: "open and gather" },
-			{ command: MOD_ENTER, purpose: "open" },
-			{ command: "esc", purpose: "close" },
-		]);
+		this.setInstructions(pickerKeys("open and gather", [{ command: MOD_ENTER, purpose: "open" }]));
 		this.scope.register(["Mod"], "Enter", (e) => {
 			e.preventDefault();
 			const chooser = (this as unknown as { chooser?: { values?: FuzzyMatch<WritingNote<Clip>>[]; selectedItem?: number } }).chooser;

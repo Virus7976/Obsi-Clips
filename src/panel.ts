@@ -11,6 +11,7 @@ import { filterChips, filterMenu, groupMenu, sortMenu } from "./queryUi";
 import { plural } from "./text";
 import { gather, waitingHere } from "./tools";
 import { holdFocus, ListPlace, listKeys, searchKeys, viewScope } from "./vim";
+import { markCurrentCard } from "./jump";
 
 export const PANEL_VIEW = "clips-panel";
 
@@ -133,10 +134,12 @@ export class PanelView extends ItemView {
 		});
 		this.chipsEl = root.createDiv({ cls: "oc-chips is-hidden" });
 		this.headEl = root.createDiv({ cls: "oc-panel-head" });
-		this.bodyEl = root.createDiv({ cls: "oc-panel-body" });
+		// For Sidebar Jump: what scrolls, and the clip you were on. Its rows stay Obsidian's own, so a card keeps its Enter.
+		this.bodyEl = root.createDiv({ cls: "oc-panel-body", attr: { "data-sidebar-jump-scroll": "" } });
 		this.place = new ListPlace(this.bodyEl);
 		this.registerDomEvent(this.bodyEl, "focusin", (e) => {
 			this.lastId = (e.target as HTMLElement).closest<HTMLElement>(".oc-card")?.dataset.id ?? this.lastId;
+			markCurrentCard(this.bodyEl, this.lastId);
 		});
 		const keys = { last: () => this.lastId, plugin: this.plugin, list: this.bodyEl, search: this.searchEl, deeper: () => this.searchDeeper(), filter: () => this.filterBtn.click() };
 		this.registerDomEvent(this.searchEl, "keydown", searchKeys(keys, () => {
@@ -673,6 +676,7 @@ export class PanelView extends ItemView {
 			for (const x of show) {
 				const card = clipCard(into, this.plugin, x.c, { ...this.look(), here, ranges: x.ranges, focus, onOpen: () => this.plugin.pickPart(x.c), ...o.card?.(x.c) });
 				card.addClass("search-result-file-match");
+				if (x.c.id === this.lastId) card.setAttr("data-sidebar-jump-current", "");
 				// The matched words in Obsidian's own highlight.
 				card.querySelectorAll(".oc-hit").forEach((h) => h.addClass("search-result-file-matched-text"));
 			}

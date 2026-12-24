@@ -1137,6 +1137,8 @@ class WhatsNewView extends ItemView {
 		const root = this.contentEl;
 		root.empty();
 		root.addClass("oc-whats-new");
+		// For Sidebar Jump: the page scrolls, and { } step from one release to the next.
+		root.setAttr("data-sidebar-jump-scroll", "");
 		const page = root.createDiv({ cls: "oc-wn-page" });
 		page.createEl("h1", { text: "What's new" });
 		const list = releases();
@@ -1145,8 +1147,9 @@ class WhatsNewView extends ItemView {
 		page.createEl("p", { cls: "oc-wn-lead", text: fresh.length ? `Clips is now ${latest}. Here is what changed since ${this.since}.` : `Clips ${latest}.` });
 		for (const r of list) {
 			const isNew = fresh.includes(r);
-			const box = page.createDiv({ cls: isNew ? "oc-wn-release is-new" : "oc-wn-release" });
+			const box = page.createDiv({ cls: isNew ? "oc-wn-release is-new" : "oc-wn-release", attr: { "data-sidebar-jump-group-box": "" } });
 			await MarkdownRenderer.render(this.app, r.body, box, "", this);
+			box.querySelector("h2")?.setAttr("data-sidebar-jump-group", "");
 			if (isNew) box.querySelector("h2")?.createSpan({ cls: "oc-wn-badge", text: "New" });
 		}
 		if (this.plugin.settings.showWhatsNew) {

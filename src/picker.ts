@@ -81,13 +81,14 @@ export class PartPicker extends Modal {
 			}
 		};
 		if (!Platform.isMobile) {
-			hint("↑↓ j k", "move");
-			hint("space", "pick");
-			hint("shift ↑↓", "pick more");
+			hint("↑↓ j k", "to navigate");
+			hint("space", "to pick");
+			hint("shift ↑↓", "to pick more");
 		}
 		const s = this.plugin.settings;
 		const def = s.ways.find((w) => w.id === s.defaultWay) ?? s.ways[0];
-		hint("↵", def ? def.name.toLowerCase() : "put in", () => this.put(def?.id));
+		// Ways are named as things ("Quote callout"), so their hints stay names, as the menu shows them.
+		hint("↵", def ? def.name.toLowerCase() : "to put in", () => this.put(def?.id));
 		s.ways.slice(0, 9).forEach((w, i) => {
 			if (w !== def) hint(String(i + 1), w.name.toLowerCase(), () => this.put(w.id));
 		});
@@ -99,7 +100,8 @@ export class PartPicker extends Modal {
 				for (const w of more) m.addItem((it) => it.setTitle(w.name).onClick(() => this.put(w.id)));
 				m.showAtMouseEvent(e);
 			});
-		hint(Platform.isMacOS ? "cmd ↵" : "ctrl ↵", "copy", () => this.copy());
+		hint(Platform.isMacOS ? "cmd ↵" : "ctrl ↵", "to copy", () => this.copy());
+		if (!Platform.isMobile) hint("esc", "to dismiss");
 
 		this.scope.register([], "Enter", (e) => this.key(e, () => this.put()));
 		this.scope.register(["Mod"], "Enter", (e) => this.key(e, () => this.copy()));

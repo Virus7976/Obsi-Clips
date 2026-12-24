@@ -7,6 +7,7 @@ import { filterChips, filterMenu, groupMenu, sortMenu } from "./queryUi";
 import { fuzzyMatch, plural } from "./text";
 import { GET_MB } from "./meaning";
 import { holdFocus, ListPlace, listKeys, searchKeys, viewScope } from "./vim";
+import { jumpGroup, markCurrentCard } from "./jump";
 
 export const LIBRARY_VIEW = "clips-library";
 const PAGE = 60;
@@ -109,10 +110,12 @@ export class LibraryView extends ItemView {
 
 		this.chipsEl = root.createDiv({ cls: "oc-chips" });
 		this.selectBar = root.createDiv({ cls: "oc-select-bar is-hidden" });
-		this.listEl = root.createDiv({ cls: "oc-list", attr: { role: "feed", "aria-label": "Clips" } });
+		this.listEl = root.createDiv({ cls: "oc-list", attr: { role: "feed", "aria-label": "Clips", "data-sidebar-jump-scroll": "" } });
 		this.place = new ListPlace(this.listEl);
 		this.registerDomEvent(this.listEl, "focusin", (e) => {
 			this.lastId = (e.target as HTMLElement).closest<HTMLElement>(".oc-card")?.dataset.id ?? this.lastId;
+			// The clip you were on is where Sidebar Jump starts.
+			markCurrentCard(this.listEl, this.lastId);
 		});
 		const keys = { last: () => this.lastId, plugin: this.plugin, list: this.listEl, search: this.searchEl, all: () => this.more?.(1000), deeper: () => this.searchDeeper(), flush: () => this.flushSearch(), filter: () => this.filterBtn.el.querySelector<HTMLElement>(".text-icon-button")?.click() };
 		this.registerDomEvent(this.searchEl, "keydown", searchKeys(keys, () => {
@@ -399,9 +402,12 @@ export class LibraryView extends ItemView {
 		for (const g of groups) {
 			let body: HTMLElement = list;
 			if (g.label) {
-				const sec = list.createDiv({ cls: "oc-group" + (this.collapsed.has(g.key) ? " is-collapsed" : "") });
+				const sec = list.createDiv({ cls: "oc-group" + (this.collapsed.has(g.key) ? " is-collapsed" : ""), attr: { "data-sidebar-jump-group-box": "" } });
 				// As Bases shows a group: what it is grouped by, its value, and an arrow to fold it.
 				const h = sec.createEl("button", { cls: "bases-group-heading mod-collapsible oc-group-head", attr: { type: "button", "aria-expanded": String(!this.collapsed.has(g.key)) } });
+				// A heading Sidebar Jump stops on and folds: h folds, l opens.
+				jumpGroup(h, true);
+				h.setAttr("data-sidebar-jump-label", g.label);
 				h.createSpan({ cls: "bases-group-property", text: (GROUPS.find((x) => x.id === this.q.group)?.name ?? "").toLowerCase() });
 				h.createSpan({ cls: "bases-group-value", text: g.label });
 				h.createSpan({ cls: "oc-group-count", text: String(g.hits.length) });
@@ -417,15 +423,15 @@ export class LibraryView extends ItemView {
 			for (const h of g.hits) queue.push(() => this.card(body, h));
 		}
 		if (this.deep.length) {
-			queue.push(() => list.createDiv({ cls: "oc-divider oc-ai-start", text: "Found by AI" }));
+			queue.push(() => jumpGroup(list.createDiv({ cls: "oc-divider oc-ai-start", text: "Found by AI" })));
 			for (const h of this.deep) queue.push(() => this.card(list, h));
 		}
 		if (extra.length) {
-			queue.push(() => list.createDiv({ cls: "oc-divider", text: "Close in meaning" }));
+			queue.push(() => jumpGroup(list.createDiv({ cls: "oc-divider", text: "Close in meaning" })));
 			for (const h of extra) queue.push(() => this.card(list, h));
 		}
 		if (loose.length) {
-			queue.push(() => list.createDiv({ cls: "oc-divider", text: "Loose matches" }));
+			queue.push(() => jumpGroup(list.createDiv({ cls: "oc-divider", text: "Loose matches" })));
 			for (const h of loose) queue.push(() => this.card(list, h));
 		}
 		// Under the results: AI can look deeper, when it is set up and has not looked already.
@@ -453,7 +459,8 @@ export class LibraryView extends ItemView {
 
 	private card(parent: HTMLElement, h: Hit) {
 		const look = this.plugin.settings.libraryLook;
-		clipCard(parent, this.plugin, h.clip, {
+		const card = clipCard(parent, this.plugin, h.clip, {
+			jump: true,
 			compact: look === "compact",
 			props: look !== "text",
 			quiet: look === "text",
@@ -468,6 +475,7 @@ export class LibraryView extends ItemView {
 					}
 				: undefined,
 		});
+		if (h.clip.id === this.lastId) card.setAttr("data-sidebar-jump-current", "");
 	}
 
 	private empty(title: string, text: string, button: string, onClick: () => void) {

@@ -9,6 +9,7 @@ import { insertAtCursor } from "./insert";
 import { ENTITY_KINDS } from "./analysis";
 import { clip as cut, plural } from "./text";
 import { rowMenu } from "./rowMenu";
+import { jumpOpen, jumpRow, pickerKeys } from "./jump";
 
 export const KR_PROVIDER = "kr";
 export const KR_ENTITY = "kr-entity";
@@ -199,11 +200,12 @@ export class EverythingModal extends SuggestModal<AboutRow> {
 		this.emptyStateText = `Nothing about ${hub.name} has these words. Clear the search to see all of it.`;
 		this.noteText = (plugin.target.view()?.editor.getValue() ?? "").toLowerCase();
 		const mod = Platform.isMacOS ? "cmd" : "ctrl";
-		this.setInstructions([
-			{ command: "↵", purpose: "cite" },
-			{ command: "shift ↵", purpose: "cite all shown" },
-			{ command: `${mod} ↵`, purpose: hub.note ? "open note" : "copy" },
-		]);
+		this.setInstructions(
+			pickerKeys("cite", [
+				{ command: "shift ↵", purpose: "cite all shown" },
+				{ command: `${mod} ↵`, purpose: hub.note ? "open the note" : "copy" },
+			]),
+		);
 		this.scope.register(["Shift"], "Enter", (e) => {
 			e.preventDefault();
 			this.close();
@@ -299,11 +301,7 @@ class HubPicker extends FuzzySuggestModal<EntityHub> {
 		super(plugin.app);
 		this.setPlaceholder("Everything about a person, place or idea");
 		this.emptyStateText = "No person, place or idea by that name in what the apps analysed.";
-		this.setInstructions([
-			{ command: "↑↓", purpose: "navigate" },
-			{ command: "↵", purpose: "show everything" },
-			{ command: "esc", purpose: "close" },
-		]);
+		this.setInstructions(pickerKeys("show everything"));
 	}
 
 	getItems(): EntityHub[] {
@@ -413,7 +411,7 @@ export class AskModal extends Modal {
 		// The same keys as the other pickers, in Obsidian's footer.
 		const mod = Platform.isMacOS ? "cmd" : "ctrl";
 		const keys = this.modalEl.createDiv({ cls: "prompt-instructions oc-ask-keys" });
-		for (const [command, purpose] of [["↵", "ask"], [`${mod} ↵`, "insert answer with sources"], ["esc", "close"]]) {
+		for (const [command, purpose] of [["↵", "to ask"], [`${mod} ↵`, "to insert the answer with sources"], ["esc", "to dismiss"]]) {
 			const i = keys.createDiv({ cls: "prompt-instruction" });
 			i.createSpan({ cls: "prompt-instruction-command", text: command });
 			i.createSpan({ text: purpose });
@@ -442,6 +440,7 @@ export class AskModal extends Modal {
 		const list = this.out.createDiv({ cls: "oc-ask-recent" });
 		for (const a of recent) {
 			const row = list.createEl("button", { cls: "oc-ask-past", attr: { "aria-label": `Show the answer to: ${a.q}` } });
+			jumpRow(row, a.q, true);
 			row.createSpan({ text: a.q });
 			row.createSpan({ cls: "oc-meta", text: new Date(a.t).toLocaleDateString() });
 			row.addEventListener("click", () => {
@@ -526,6 +525,7 @@ export class AskModal extends Modal {
 			const list = this.out.createDiv({ cls: "oc-ask-sources" });
 			this.sources.forEach((s, i) => {
 				const row = list.createDiv({ cls: "oc-ask-source" });
+				jumpRow(row, s.text);
 				row.createSpan({ cls: "oc-ask-num", text: String(nums[i]) });
 				const body = row.createDiv({ cls: "oc-ask-body" });
 				body.createDiv({ cls: "oc-ask-text", text: cut(s.text, 280) });
@@ -534,6 +534,7 @@ export class AskModal extends Modal {
 				const words = s.text.trim().toLowerCase().slice(0, 60);
 				if (words.length >= 12 && noteText.includes(words)) meta.createSpan({ cls: "oc-used is-used", text: "In this note" });
 				const btn = row.createEl("button", { text: "Insert", attr: { "aria-label": "Insert this source as a citation" } });
+				jumpOpen(btn);
 				btn.addEventListener("click", () => {
 					if (putText(this.plugin, s.cite(fromPath(this.plugin)))) this.close();
 				});

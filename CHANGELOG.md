@@ -1,5 +1,12 @@
 # What's new
 
+## Not released yet
+
+- Sidebar Jump drives the library: j and k stop on each clip, Enter puts it in your note, h and l fold a group, and it starts on the clip you were on.
+- Sidebar Jump also steps through Gather, Tidy clips, a clip's uses, Ask's sources and What's new, and starts on your last clip in the side panel.
+- Every picker's keys at the bottom read like Obsidian's quick switcher: ↑↓ to navigate, ↵ to do what it does, esc to dismiss.
+- The note, folder and list pickers show their keys at the bottom too.
+
 ## 1.3.0 (24 Dec 2026)
 
 **Clips reads the Obsi apps' analyses, ties your clips together by who and what they are about, and treats your Web Clipper highlights like the apps' own.**
