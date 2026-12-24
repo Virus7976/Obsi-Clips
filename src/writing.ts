@@ -7,6 +7,19 @@ import type { Clip } from "./model";
 
 export const FOR_PREFIX = "for/";
 
+/** How Gather groups the clips under headings. */
+export type GatherBy = "source" | "about" | "tag" | "color";
+
+/**
+ * The grouping Gather opens with: the one you picked last time, unless it is "person or idea" and none of these
+ * clips has one. With nothing picked yet: by person or idea when most clips have an analysis, else by source.
+ */
+export function gatherByFor(last: string, analysed: boolean[]): GatherBy {
+	const some = analysed.some(Boolean);
+	if ((last === "source" || last === "tag" || last === "color") || (last === "about" && some)) return last;
+	return some && analysed.filter(Boolean).length > analysed.length / 2 ? "about" : "source";
+}
+
 /**
  * A tag the way Obsidian reads it, the same as the Obsi apps' NoteKit.tagSlug: no #, spaces become "-", only
  * letters, numbers, "_", "-" and "/". "My essay: part 2" is "My-essay-part-2".

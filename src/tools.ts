@@ -7,7 +7,7 @@ import type { Clip, Place } from "./model";
 import { insertAtCursor, safeCursor, wayById, wayText } from "./insert";
 import { ENTITY_KINDS } from "./analysis";
 import { toClipNote } from "./webclip";
-import { forTag, isForTag, isMadeNote, noteName, rememberRecent, renameForKeys, renameForTags, renameRecent, waitingFor, withFor, withoutFor, writingNotes, type WritingNote } from "./writing";
+import { forTag, isForTag, isMadeNote, noteName, rememberRecent, renameForKeys, renameForTags, renameRecent, waitingFor, withFor, withoutFor, writingNotes, gatherByFor, type GatherBy, type WritingNote } from "./writing";
 import { plural } from "./text";
 import { rowMenu } from "./rowMenu";
 import { loadItems, REL, relevance, type FindItem } from "./find";
@@ -324,7 +324,6 @@ class EntityPicker extends FuzzySuggestModal<EntityItem> {
 // Gather clips for a note
 // ---------------------------------------------------------------------------
 
-type GatherBy = "source" | "about" | "tag" | "color";
 const GATHER_BY: [GatherBy, string][] = [
 	["source", "Source"],
 	["about", "Person or idea"],
@@ -395,7 +394,8 @@ export class GatherModal extends Modal {
 		this.entries = [...clips.map((c) => ({ id: c.id, clip: c })), ...extras.map((it) => ({ id: it.id, item: it }))];
 		// You picked the saved ones already, so they are the ones ticked. With none, the best 12 clips.
 		for (const e of saved.size ? this.entries.filter((x) => saved.has(x.id)) : this.entries.filter((x) => x.clip).slice(0, 12)) this.picked.add(e.id);
-		if (clips.filter((c) => c.analysis?.about.length).length > clips.length / 2) this.by = "about";
+		// The grouping you picked last time, so Gather opens the way you left it.
+		this.by = gatherByFor(plugin.settings.gatherBy, clips.map((c) => !!c.analysis?.about.length));
 	}
 
 	onOpen(): void {
@@ -450,6 +450,8 @@ export class GatherModal extends Modal {
 				for (const [id, name] of GATHER_BY) d.addOption(id, name);
 				d.setValue(this.by).onChange((v) => {
 					this.by = v as GatherBy;
+					this.plugin.settings.gatherBy = v;
+					this.plugin.saveSoon();
 					this.draw();
 				});
 			});

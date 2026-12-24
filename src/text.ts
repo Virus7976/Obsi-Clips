@@ -175,6 +175,38 @@ export function fuzzyMatch(query: string, text: string): { score: number; ranges
 	return { score, ranges: merged };
 }
 
+/**
+ * How well a typed word fits a tag, as Obsidian's tag search ranks them: the whole tag, then its start, then the start
+ * of a part ("deep" in focus/deep-work), then anywhere in it, then its letters in order ("dpwk"). 0 when it does not fit.
+ */
+export function tagFit(query: string, tag: string): number {
+	const q = query.trim().toLowerCase().replace(/^#/, "");
+	if (!q) return 1;
+	const t = tag.toLowerCase();
+	if (t === q) return 100;
+	if (t.startsWith(q)) return 80;
+	if (t.split(/[/\-_\s]/).some((part) => part.startsWith(q))) return 60;
+	if (t.includes(q)) return 40;
+	let from = 0;
+	let gaps = 0;
+	for (const ch of q) {
+		const i = t.indexOf(ch, from);
+		if (i < 0) return 0;
+		gaps += i - from;
+		from = i + 1;
+	}
+	return Math.max(1, 20 - gaps);
+}
+
+/** Tags that fit the typed words, best fit first, then the most used. */
+export function rankTags<T extends { tag: string; count: number }>(tags: T[], query: string): T[] {
+	return tags
+		.map((t) => ({ t, fit: tagFit(query, t.tag) }))
+		.filter((x) => x.fit > 0)
+		.sort((a, b) => b.fit - a.fit || b.t.count - a.t.count)
+		.map((x) => x.t);
+}
+
 /** "3 clips", "1 clip". */
 export function plural(n: number, one: string, many = one + "s"): string {
 	return `${n.toLocaleString()} ${n === 1 ? one : many}`;

@@ -1,5 +1,5 @@
 // The clip library: every clip, with search, sort (and reverse), filters, groups and select-many.
-import { ItemView, Menu, Notice, Platform, setIcon, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Menu, Platform, setIcon, type WorkspaceLeaf } from "obsidian";
 import type ClipsPlugin from "./main";
 import { GROUPS, SORTS, clearFilters, filterCount, groupHits, runQuery, splitSearch, type Clip, type Hit, type Query } from "./model";
 import { aiFind, clipCard, iconButton, kindName, TagsModal } from "./ui";
@@ -575,20 +575,13 @@ export class LibraryView extends ItemView {
 			this.drawSelectBar();
 		});
 		btn("star", "Star", () => {
-			for (const c of picked()) this.plugin.store.setState(c.id, { ...this.plugin.store.state(c.id), star: 1 });
-			new Notice(`Starred ${plural(n, "clip")}`);
+			this.plugin.setFlagUndo(picked().map((c) => c.id), "star", true, (k) => (k ? `Starred ${plural(k, "clip")}.` : "These clips are starred already."));
 		});
 		btn("tags", "Tags", () => new TagsModal(this.plugin, picked()).open());
 		btn("copy", "Copy as quotes", () => void this.plugin.copyMany(picked()));
 		btn(this.q.saved === "archived" ? "archive-restore" : "archive", this.q.saved === "archived" ? "Bring back" : "Archive", () => {
 			const back = this.q.saved === "archived";
-			for (const c of picked()) {
-				const st = { ...this.plugin.store.state(c.id) };
-				if (back) delete st.arch;
-				else st.arch = 1;
-				this.plugin.store.setState(c.id, st);
-			}
-			new Notice(`${back ? "Brought back" : "Archived"} ${plural(n, "clip")}`);
+			this.plugin.setFlagUndo(picked().map((c) => c.id), "arch", !back, (k) => `${back ? "Brought back" : "Archived"} ${plural(k, "clip")}.`);
 			this.selected.clear();
 		});
 		iconButton(bar, "x", "Stop selecting", () => this.toggleSelect(), "oc-tool oc-tool-icon");

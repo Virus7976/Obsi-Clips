@@ -5,7 +5,7 @@ import { badgeExtension, badgePostProcessor, redrawBadges } from "./badges";
 import { appendTo, originalLink, Target, wayById, wayString, wayText, wayTextNow } from "./insert";
 import { LIBRARY_VIEW, LibraryView } from "./library";
 import { ClipSuggest, SetupModal, TidyModal } from "./modals";
-import { queryCtx, type Clip, type Entity, type Place, type Query } from "./model";
+import { queryCtx, setFlag, type Clip, type ClipState, type Entity, type Place, type Query, type StateFlag } from "./model";
 import { AnalysisIndex } from "./analysisIndex";
 import { dailyPicks, dayKey } from "./review";
 import { noteName, obsiNote, readObsi } from "./obsiFile";
@@ -20,7 +20,7 @@ import { ClipStore } from "./store";
 import { MeaningIndex } from "./meaning";
 import { hashId, keywords, normalize, plural } from "./text";
 import { linkToOpen, originalToOpen } from "./links";
-import { NotePicker, UsesModal } from "./ui";
+import { addKeepItems, NotePicker, UsesModal } from "./ui";
 import { clipAtCursor, colourFor, ColourKeys, gather, goToEntity, isWebNote, makeClipNote, nameColours, openWriting, recolour, saveFor, waitingHere, watchWritingNotes } from "./tools";
 import { colourLabel } from "./colours";
 import { openFind } from "./findModal";
@@ -650,18 +650,15 @@ export default class ClipsPlugin extends Plugin {
 						.setIcon("quote")
 						.onClick(() => this.openPicker()),
 				);
+				// A clip's actions in the order its own menu has them: open, uses, then star, tags, saved for and colour.
 				const c = info.file ? this.store.clipAt(info.file.path, editor.getCursor().line) : null;
-				if (c) menu.addItem((i) => i.setSection("action").setTitle(c.uses.length ? `Show uses of this clip (${c.uses.length})` : "This clip is not used yet").setIcon("list").onClick(() => c.uses.length && new UsesModal(this, c).open()));
 				const at = c ? null : clipAtCursor(this);
 				const here = c ? { clip: c, place: c.places.find((p) => p.path === info.file?.path) ?? c.places[0] } : at;
-				if (here && this.originalFor(here.clip, here.place)) menu.addItem((i) => i.setSection("action").setTitle(here.place.where ? `Open the original at ${here.place.where}` : "Open the original").setIcon("external-link").onClick(() => this.openOriginal(here.clip, here.place)));
 				if (at) menu.addItem((i) => i.setSection("action").setTitle("Open where it was clipped").setIcon("file-search").onClick(() => void this.openPlace(at.clip, at.place)));
-				if (c) {
-					const p = c.places.find((x) => x.path === info.file?.path) ?? c.places[0];
-					menu.addItem((i) => i.setSection("action").setTitle(p.color ? `Colour: ${this.colourLabel(p.color)}…` : "Colour…").setIcon("palette").onClick(() => recolour(this, c, p)));
-				}
-				// A highlight in a Web Clipper or app note: save it for the note you write, as For does on the phone.
-				if (c) menu.addItem((i) => i.setSection("action").setTitle("Save for a note…").setIcon("pen-line").onClick(() => saveFor(this, [c])));
+				if (here && this.originalFor(here.clip, here.place)) menu.addItem((i) => i.setSection("action").setTitle(here.place.where ? `Open the original at ${here.place.where}` : "Open the original").setIcon("external-link").onClick(() => this.openOriginal(here.clip, here.place)));
+				if (c) menu.addItem((i) => i.setSection("action").setTitle(c.uses.length ? `Show uses of this clip (${c.uses.length})` : "This clip is not used yet").setIcon("list").onClick(() => c.uses.length && new UsesModal(this, c).open()));
+				// A highlight in a Web Clipper or app note: star it, tag it, save it for the note you write, recolour it.
+				if (c && here) addKeepItems(this, menu, c, here.place, "action");
 				// A note you write with highlights saved for it: gather them here.
 				const waiting = !c && info.file ? waitingHere(this, info.file.path).length : 0;
 				if (waiting) menu.addItem((i) => i.setSection("action").setTitle(`Gather ${waiting} saved for this note`).setIcon("list-plus").onClick(() => void gather(this)));
@@ -948,22 +945,30 @@ export default class ClipsPlugin extends Plugin {
 	}
 
 	toggleArchive(c: Clip) {
-		const st = { ...this.store.state(c.id) };
-		const was = !!st.arch;
-		if (was) delete st.arch;
-		else st.arch = 1;
-		this.store.setState(c.id, st);
-		const n = new Notice(was ? "Clip brought back" : "Clip archived. ", 5000);
-		if (!was) {
-			const undo = n.messageEl.createEl("a", { text: "Undo", href: "#" });
-			undo.addEventListener("click", (e) => {
-				e.preventDefault();
-				const s2 = { ...this.store.state(c.id) };
-				delete s2.arch;
-				this.store.setState(c.id, s2);
-				n.hide();
-			});
+		const was = !!this.store.state(c.id).arch;
+		this.setFlagUndo([c.id], "arch", !was, was ? "Clip brought back." : "Clip archived.");
+	}
+
+	/**
+	 * Stars or archives clips (or takes it off), then says so in a notice with Undo, which puts back only the clips
+	 * that changed. Returns how many changed.
+	 */
+	setFlagUndo(ids: Iterable<string>, flag: StateFlag, on: boolean, text: string | ((n: number) => string)): number {
+		const get = (id: string) => this.store.state(id);
+		const set = (id: string, next: ClipState) => this.store.setState(id, next);
+		const changed = setFlag(get, set, ids, flag, on);
+		const msg = typeof text === "string" ? text : text(changed.length);
+		if (!changed.length) {
+			new Notice(msg);
+			return 0;
 		}
+		const n = new Notice(msg + " ", 6000);
+		n.messageEl.createEl("a", { text: "Undo", href: "#" }).addEventListener("click", (e) => {
+			e.preventDefault();
+			setFlag(get, set, changed, flag, !on);
+			n.hide();
+		});
+		return changed.length;
 	}
 
 	/** Opens the clip's note at the clip. */

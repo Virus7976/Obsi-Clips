@@ -142,6 +142,26 @@ export interface ClipState {
 	done?: string[];
 }
 
+/** A clip state flag you can set on many clips at once from the library: starred or archived. */
+export type StateFlag = "star" | "arch";
+
+/**
+ * Sets or clears one flag on some clips. Only the clips whose flag really changes are touched; their ids come back,
+ * so a notice can count them and Undo can put exactly those back.
+ */
+export function setFlag(get: (id: string) => ClipState, set: (id: string, next: ClipState) => void, ids: Iterable<string>, flag: StateFlag, on: boolean): string[] {
+	const changed: string[] = [];
+	for (const id of ids) {
+		const st = { ...get(id) };
+		if (!!st[flag] === on) continue;
+		if (on) st[flag] = 1;
+		else delete st[flag];
+		set(id, st);
+		changed.push(id);
+	}
+	return changed;
+}
+
 /** "fit" is only for the side bar: the clips that fit the open note first. */
 export type SortKey = "fit" | "relevance" | "clipped" | "used" | "lastUsed" | "source" | "length" | "color" | "shuffle";
 export const SORTS: { id: SortKey; name: string; desc: string }[] = [

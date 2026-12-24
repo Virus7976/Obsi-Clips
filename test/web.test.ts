@@ -204,3 +204,17 @@ test("recolouring finds a mark with a single = in it, and never colours another 
 	assert.deepEqual(recolourLines(["We know ==x = y is true== and ==z==."], 0, 0, "x = y is true", "red"), ["We know ==🔴x = y is true== and ==z==."]);
 	assert.equal(recolourLines(["Only ==this one== here."], 0, 0, "something else entirely", "red"), null);
 });
+
+test("a web clip in the full Obsi shape: quote, your note and tags, then the context box and the id", () => {
+	const body = FM + "## Highlights\n\n> ==🟣Attention is the new currency.== [↗](https://ex.com/post#:~:text=Attention)\n\nTrue for me. #focus\n\n> [!context] Context\n> The author argues from ad markets.\n\n^hl-ab12\n\n> ==🟠Second one here.==\n";
+	const got = parseClips(body);
+	assert.deepEqual(
+		got.map((c) => [c.text, c.format, c.color, c.note, c.tags, c.blockId]),
+		[
+			["Attention is the new currency.", "obsiread", "purple", "True for me.", ["focus"], "hl-ab12"],
+			["Second one here.", "web", "orange", "", [], ""],
+		],
+	);
+	assert.match(got[0].context, /ad markets/);
+	assert.equal(got[0].link, "https://ex.com/post#:~:text=Attention");
+});

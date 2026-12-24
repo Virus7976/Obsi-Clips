@@ -89,6 +89,10 @@ Fixes
 - **Gather** opens at once: Reel quotes and topics join when they come, and a plugin that takes longer than a second and a half is left out. It puts the outline in once, however long Ctrl+Enter is held. A clip saved for the note stops waiting once Gather puts it in, even as a plain quote.
 - **Find and cite** keeps the row you moved to when more comes in, and is quicker with many clips. On the phone each row has a ⋮ with what the other keys do; Writing's rows have Open without gathering.
 - Renaming a note keeps the highlights you saved for it here. **Save for a note** offers your own notes with highlights in them too, and leaves out only the notes an app or Web Clipper made. A clip's menu opens faster in a big vault.
+- Right-click a highlight in its note: Star, Edit tags, For My essay… (or Save for a note…), Not for and Colour, in the same order as a clip's own menu.
+- Starring, archiving or bringing back many clips in the library has Undo in the notice, and so does bringing one back. Undo puts back only the clips that changed.
+- Edit tags suggests loosely, like Obsidian's search: `dpwk` finds #deep-work, the closest fit first, then the most used.
+- **Gather** opens grouped the way you picked last time.
 
 Lighter
 - Starts faster: Clips reads only the notes that changed since last time.

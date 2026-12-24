@@ -6,7 +6,7 @@ import { KINDS, type Clip, type Entity, type Kind, type Place } from "./model";
 import type { RelatedClip } from "./analysisIndex";
 import { PartPicker } from "./picker";
 import { DEEP_ALL, DEEP_MAX, deepFind } from "./deep";
-import { firstWordAt, plural, startBefore, type Range } from "./text";
+import { firstWordAt, plural, rankTags, startBefore, type Range } from "./text";
 
 export const kindName = (k: Kind) => KINDS.find((x) => x.id === k)?.name.replace(/s$/, "") ?? k;
 
@@ -306,14 +306,7 @@ export function clipMenu(plugin: ClipsPlugin, c: Clip, at: MouseEvent | { x: num
 	if (c.uses.length) m.addItem((i) => i.setSection("open").setTitle(`Show uses (${c.uses.length})`).setIcon("list").onClick(() => new UsesModal(plugin, c).open()));
 	const related = plugin.analysis.related(c, 40);
 	if (related.length) m.addItem((i) => i.setSection("open").setTitle(`Related clips (${related.length})`).setIcon("git-fork").onClick(() => new RelatedModal(plugin, c, related).open()));
-	m.addItem((i) => i.setSection("keep").setTitle(st.star ? "Unstar" : "Star").setIcon(st.star ? "star-off" : "star").onClick(() => plugin.toggleStar(c)));
-	m.addItem((i) => i.setSection("keep").setTitle("Edit tags…").setIcon("tags").onClick(() => new TagsModal(plugin, [c]).open()));
-	// The note it is saved for sits on the item itself, so the menu says it without a new badge.
-	const sf = savedFor(plugin, c);
-	const forNow = [...sf.own, ...sf.fromNote][0];
-	m.addItem((i) => i.setSection("keep").setTitle(forNow ? `For ${forName(plugin, forNow)}…` : "Save for a note…").setIcon("pen-line").onClick(() => saveFor(plugin, [c])));
-	if (sf.own.length) m.addItem((i) => i.setSection("keep").setTitle(`Not for ${forName(plugin, sf.own[0])}`).setIcon("x").onClick(() => notFor(plugin, c)));
-	m.addItem((i) => i.setSection("keep").setTitle(p.color ? `Colour: ${plugin.colourLabel(p.color)}…` : "Colour…").setIcon("palette").onClick(() => recolour(plugin, c, p)));
+	addKeepItems(plugin, m, c, p, "keep");
 	m.addItem((i) => i.setSection("keep").setTitle("Clips like this").setIcon("sparkle").onClick(() => plugin.openLibrary({ text: likeQuery(c) })));
 	m.addItem((i) => i.setSection("danger").setTitle(st.arch ? "Bring back" : "Archive").setIcon(st.arch ? "archive-restore" : "archive").onClick(() => plugin.toggleArchive(c)));
 	m.onHide(() => {
@@ -323,6 +316,22 @@ export function clipMenu(plugin: ClipsPlugin, c: Clip, at: MouseEvent | { x: num
 	if (at instanceof MouseEvent) m.showAtMouseEvent(at);
 	else m.showAtPosition(at);
 	return m;
+}
+
+/**
+ * Star, tags, the note it is saved for and its colour, in this order. The clip menu and the note's right-click menu
+ * both use it, so a clip's actions sit in the same order wherever you open them.
+ */
+export function addKeepItems(plugin: ClipsPlugin, m: Menu, c: Clip, p: Place, section: string): void {
+	const st = plugin.store.state(c.id);
+	m.addItem((i) => i.setSection(section).setTitle(st.star ? "Unstar" : "Star").setIcon(st.star ? "star-off" : "star").onClick(() => plugin.toggleStar(c)));
+	m.addItem((i) => i.setSection(section).setTitle("Edit tags…").setIcon("tags").onClick(() => new TagsModal(plugin, [c]).open()));
+	// The note it is saved for sits on the item itself, so the menu says it without a new badge.
+	const sf = savedFor(plugin, c);
+	const forNow = [...sf.own, ...sf.fromNote][0];
+	m.addItem((i) => i.setSection(section).setTitle(forNow ? `For ${forName(plugin, forNow)}…` : "Save for a note…").setIcon("pen-line").onClick(() => saveFor(plugin, [c])));
+	if (sf.own.length) m.addItem((i) => i.setSection(section).setTitle(`Not for ${forName(plugin, sf.own[0])}`).setIcon("x").onClick(() => notFor(plugin, c)));
+	m.addItem((i) => i.setSection(section).setTitle(p.color ? `Colour: ${plugin.colourLabel(p.color)}…` : "Colour…").setIcon("palette").onClick(() => recolour(plugin, c, p)));
 }
 
 /** " · 2007" for a film, " · S2E5" for an episode. */
@@ -528,7 +537,8 @@ export class TagsModal extends Modal {
 			sugg.empty();
 			const q = input.value.trim().toLowerCase().replace(/^#/, "");
 			const have = new Set(this.current().map((t) => t.toLowerCase()));
-			const list = (q ? all.filter((t) => t.tag.toLowerCase().includes(q)) : all).filter((t) => !have.has(t.tag.toLowerCase())).slice(0, 12);
+			// Loose like Obsidian's search: "dpwk" finds #deep-work, the closest fit first.
+			const list = rankTags(all, q).filter((t) => !have.has(t.tag.toLowerCase())).slice(0, 12);
 			for (const t of list) {
 				const b = sugg.createEl("button", { cls: "oc-tag", text: "#" + t.tag, attr: { type: "button" } });
 				b.addEventListener("click", () => add(t.tag));

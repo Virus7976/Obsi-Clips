@@ -106,6 +106,8 @@ export interface Settings {
 	colourNames: Record<string, string>;
 	/** The notes you saved clips for lately, newest first, so Save for a note offers them first. */
 	writingRecent: string[];
+	/** How Gather grouped clips last time, so it opens the same way. "" until you pick one. */
+	gatherBy: string;
 
 	query: Query;
 	/** The side bar's own filters, sort and groups. */
@@ -146,6 +148,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	vimKeys: true,
 	colourNames: {},
 	writingRecent: [],
+	gatherBy: "",
 	query: EMPTY_QUERY,
 	panelQuery: { ...EMPTY_QUERY, sort: "fit", group: "source" },
 	showWhatsNew: true,
@@ -231,6 +234,7 @@ const CHOICES: Record<string, readonly string[]> = {
 	libraryLook: ["full", "compact", "text"],
 	depth: ["all", "likely"],
 	tags: ["tap", "auto"],
+	gatherBy: ["", "source", "about", "tag", "color"],
 	near: ["close", "some", "loose"],
 	sort: ["fit", "relevance", "clipped", "used", "lastUsed", "source", "length", "color", "shuffle"],
 	group: ["none", "source", "kind", "tag", "about", "month", "color", "use"],
