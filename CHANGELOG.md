@@ -1,6 +1,6 @@
 # What's new
 
-## 1.3.0 (not released yet)
+## 1.3.0 (24 Dec 2026)
 
 **Clips reads the Obsi apps' analyses, ties your clips together by who and what they are about, and treats your Web Clipper highlights like the apps' own.**
 
