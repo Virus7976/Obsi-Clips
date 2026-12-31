@@ -1,5 +1,6 @@
 // The ⋮ on a picker row, for the phone.
 import { Menu, setIcon } from "obsidian";
+import { showMenu } from "./ui";
 
 /**
  * A small ⋮ at the end of a picker row, for the phone, where only Enter (a tap) works: it lists the row's other
@@ -19,6 +20,6 @@ export function rowMenu(el: HTMLElement, actions: [string, () => void][]): void 
 		stop(e);
 		const m = new Menu();
 		for (const [title, run] of actions) m.addItem((i) => i.setTitle(title).onClick(run));
-		m.showAtMouseEvent(e);
+		showMenu(m, e, { from: btn });
 	});
 }

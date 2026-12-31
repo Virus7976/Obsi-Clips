@@ -8,6 +8,7 @@ import { PartPicker } from "./picker";
 import { DEEP_ALL, DEEP_MAX, deepFind } from "./deep";
 import { firstWordAt, plural, rankTags, startBefore, type Range } from "./text";
 import { jumpLabel, jumpOpen, jumpRow, pickerKeys } from "./jump";
+import { backOnClose, onKeys, spot } from "./focus";
 
 export const kindName = (k: Kind) => KINDS.find((x) => x.id === k)?.name.replace(/s$/, "") ?? k;
 
@@ -108,6 +109,8 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 	card.dataset.id = c.id;
 	card.tabIndex = 0;
 	card.setAttr("role", "article");
+	// A row the keyboard cursor stops on, in the side bar and the library (see nav.ts).
+	card.setAttr("data-oc-stop", "card");
 	// Its name for Sidebar Jump's f and t. A row of its own only where asked: the side panel's rows keep their own keys.
 	card.setAttr("data-sidebar-jump-label", jumpLabel(c.text));
 	if (o.jump) jumpRow(card);
@@ -233,39 +236,56 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 			showText(card.hasClass("is-open"));
 		}
 	});
-	card.addEventListener("contextmenu", (e) => {
-		e.preventDefault();
-		clipMenu(plugin, c, e);
-	});
-	card.addEventListener("keydown", (e) => {
-		if (e.target !== card || e.altKey || menuOpenOrJustShut()) return;
+	onMenu(card, (e) => clipMenu(plugin, c, e, undefined, card));
+	// The clip's own keys. The side bar and the library ask these first too (see nav.ts).
+	onKeys(card, (e) => {
+		if (e.altKey || menuOpenOrJustShut()) return false;
 		const ctrl = e.ctrlKey || e.metaKey;
+		// While selecting, Enter and Space tick the clip, as a tap does.
+		if (o.onSelect && !ctrl && (e.key === "Enter" || e.key === " ")) {
+			const box = card.querySelector<HTMLInputElement>(".oc-select");
+			if (box) {
+				box.checked = !box.checked;
+				o.onSelect(box.checked);
+			}
+			return true;
+		}
 		// Enter: pick the words and the way. Ctrl+Enter: put all of it in at once, the default way.
 		if (e.key === "Enter" && ctrl) {
-			e.preventDefault();
-			void plugin.putClip(c);
-			return;
+			if (!e.repeat) void plugin.putClip(c);
+			return true;
 		}
-		if (ctrl) return;
+		if (ctrl) return false;
 		if (e.key === "Enter") {
-			e.preventDefault();
 			plugin.pickPart(c);
-		} else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
-			const r = card.getBoundingClientRect();
-			clipMenu(plugin, c, { x: r.left + 24, y: r.top + 24 });
-		} else if (plugin.settings.vimKeys && !e.shiftKey) {
-			// Letters act on a clip only with Vim keys on, as the key list says.
-			if (e.key === "c") void plugin.copyClip(c);
-			else if (e.key === "o") void plugin.openPlace(c);
-			else if (e.key === "s") plugin.toggleStar(c);
-			else if (e.key === "p") recolour(plugin, c);
-			else if (e.key === "u" && c.uses.length) new UsesModal(plugin, c).open();
-			else if (e.key === "r") {
-				const related = plugin.analysis.related(c, 40);
-				if (related.length) new RelatedModal(plugin, c, related).open();
-				else new Notice("No related clips yet. They share people, ideas or tags.");
-			}
+			return true;
 		}
+		if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey) || (e.key === "m" && plugin.settings.vimKeys)) {
+			const r = card.getBoundingClientRect();
+			clipMenu(plugin, c, { x: r.left + 24, y: r.top + 24 }, undefined, card);
+			return true;
+		}
+		// Space shows all of the clip, or less again.
+		if (e.key === " ") {
+			card.toggleClass("is-open", !card.hasClass("is-open"));
+			showText(card.hasClass("is-open"));
+			return true;
+		}
+		// Letters act on a clip only with Vim keys on, as the key list says.
+		if (!plugin.settings.vimKeys || e.shiftKey) return false;
+		if (e.key === "c" || e.key === "y") void plugin.copyClip(c);
+		else if (e.key === "o") void plugin.openPlace(c);
+		else if (e.key === "s") plugin.toggleStar(c);
+		else if (e.key === "p") recolour(plugin, c);
+		else if (e.key === "u") {
+			if (c.uses.length) new UsesModal(plugin, c).open();
+			else new Notice("Not used yet.");
+		} else if (e.key === "r") {
+			const related = plugin.analysis.related(c, 40);
+			if (related.length) new RelatedModal(plugin, c, related).open();
+			else new Notice("No related clips yet. They share people, ideas or tags.");
+		} else return false;
+		return true;
 	});
 	// Drag a clip into a note: it lands as a quote.
 	if (!Platform.isMobile) {
@@ -280,12 +300,99 @@ export function clipCard(parent: HTMLElement, plugin: ClipsPlugin, c: Clip, o: C
 
 /** Everything you can do with a clip, as one menu. */
 let menuShut = -1e9;
+/** When a menu last opened, while it is open: the Menu key can send a second right-click a moment later. */
+let menuOpened = -1e9;
+let menuShown: Menu | null = null;
+
+/**
+ * Shows a menu, and puts the keyboard back on what it was opened from when it closes: after Esc, or after an item
+ * that did not take the keyboard itself (Star, Copy). Obsidian puts the cursor in the note when a menu closes, so
+ * this undoes that. A click outside the menu leaves the cursor where it was clicked. A menu opened from the
+ * keyboard (a click with no place) opens under the row, not in the corner.
+ */
+export function showMenu(m: Menu, at: MouseEvent | { x: number; y: number }, o: { from?: HTMLElement | null; onHide?: () => void } = {}): Menu {
+	const home = spot(o.from);
+	const doc = home?.doc ?? activeDocument;
+	const inModal = !!home?.el.closest(".modal-container");
+	// The notes' text as it was, to tell "the item put something in" from "Obsidian only moved the cursor there".
+	const before = new Map<Element, string>();
+	doc.querySelectorAll(".cm-content").forEach((c) => before.set(c, c.textContent ?? ""));
+	let picked = false;
+	let outside = false;
+	const watch = (ev: Event) => {
+		const t = ev.target as HTMLElement | null;
+		const inMenu = !!t?.closest?.(".menu");
+		if (ev.type === "keydown") {
+			const k = (ev as KeyboardEvent).key;
+			if ((k === "Enter" || k === " ") && doc.querySelector(".menu .menu-item.selected")) picked = true;
+		} else if (inMenu) picked = true;
+		else outside = true;
+	};
+	for (const t of ["mousedown", "click", "keydown"]) doc.addEventListener(t, watch, true);
+	m.onHide(() => {
+		if (menuShown === m) menuShown = null;
+		for (const t of ["mousedown", "click", "keydown"]) doc.removeEventListener(t, watch, true);
+		menuShut = performance.now();
+		o.onHide?.();
+		if (!home || outside) return;
+		const back = () => {
+			const target = home.find();
+			const a = doc.activeElement as HTMLElement | null;
+			if (!target || a === target) return;
+			// A pop-up the item opened has the keyboard.
+			if (!inModal && doc.querySelector(".modal-container")) return;
+			if (a && a !== doc.body && a.isConnected && !a.contains(target)) {
+				const note = a.closest(".cm-content");
+				// The item went somewhere on purpose: put the clip in, opened a note, moved to another row.
+				if (picked && (!note || before.get(note) !== note.textContent)) return;
+				if (!note && !picked) return;
+			}
+			target.focus({ preventScroll: true });
+		};
+		// Twice: the cursor can be moved again just after the menu closes.
+		window.setTimeout(back, 0);
+		window.setTimeout(back, 80);
+	});
+	menuOpened = performance.now();
+	menuShown = m;
+	// Opened from the Menu key: when the key comes back up, the window sends a right-click of its own, which would
+	// close this menu again. That one is stopped.
+	const up = (e: KeyboardEvent) => {
+		if (e.key === "ContextMenu") e.preventDefault();
+	};
+	doc.addEventListener("keyup", up, { capture: true, once: true });
+	window.setTimeout(() => doc.removeEventListener("keyup", up, { capture: true }), 1000);
+	const keyboard = at instanceof MouseEvent && at.clientX === 0 && at.clientY === 0;
+	if (keyboard && home) {
+		const r = home.el.getBoundingClientRect();
+		m.showAtPosition({ x: r.left, y: r.bottom }, doc);
+	} else if (at instanceof MouseEvent) m.showAtMouseEvent(at);
+	else m.showAtPosition(at, doc);
+	return m;
+}
+
+/**
+ * A right-click menu that the Menu key and Shift+F10 open too, on a row that has the keyboard. Sidebar Jump and
+ * the window can both send it for one key press: the second one finds the menu open and does nothing.
+ */
+export function onMenu(el: HTMLElement, open: (e: MouseEvent) => void, stop = false): void {
+	el.addEventListener("contextmenu", (e) => {
+		e.preventDefault();
+		if (stop) e.stopPropagation();
+		// The second right-click of one key press: the menu is open already. Nothing else may close it either.
+		if (menuShown && (performance.now() - menuOpened < 1000 || e.button !== 2)) {
+			e.stopImmediatePropagation();
+			return;
+		}
+		open(e);
+	});
+}
 /** True while a key that closed a clip menu is still on its way: that key is for the menu, not the clip. */
 export function menuOpenOrJustShut(): boolean {
 	return !!activeDocument.querySelector(".menu") || performance.now() - menuShut < 100;
 }
 
-export function clipMenu(plugin: ClipsPlugin, c: Clip, at: MouseEvent | { x: number; y: number }, onHide?: () => void): Menu {
+export function clipMenu(plugin: ClipsPlugin, c: Clip, at: MouseEvent | { x: number; y: number }, onHide?: () => void, from?: HTMLElement): Menu {
 	const st = plugin.store.state(c.id);
 	const p = c.places[0];
 	const m = new Menu();
@@ -318,13 +425,7 @@ export function clipMenu(plugin: ClipsPlugin, c: Clip, at: MouseEvent | { x: num
 	addKeepItems(plugin, m, c, p, "keep");
 	m.addItem((i) => i.setSection("keep").setTitle("Clips like this").setIcon("sparkle").onClick(() => plugin.openLibrary({ text: likeQuery(c) })));
 	m.addItem((i) => i.setSection("danger").setTitle(st.arch ? "Bring back" : "Archive").setIcon(st.arch ? "archive-restore" : "archive").onClick(() => plugin.toggleArchive(c)));
-	m.onHide(() => {
-		menuShut = performance.now();
-		onHide?.();
-	});
-	if (at instanceof MouseEvent) m.showAtMouseEvent(at);
-	else m.showAtPosition(at);
-	return m;
+	return showMenu(m, at, { from, onHide });
 }
 
 /**
@@ -362,14 +463,16 @@ export function entityChips(el: HTMLElement, plugin: ClipsPlugin, list: Entity[]
 			ev.stopPropagation();
 			void plugin.openNote(e.path, ev.ctrlKey || ev.metaKey);
 		});
-		b.addEventListener("contextmenu", (ev) => {
-			ev.preventDefault();
-			ev.stopPropagation();
-			const m = new Menu();
-			m.addItem((i) => i.setTitle(`Open ${e.name}`).setIcon("file-text").onClick(() => void plugin.openNote(e.path)));
-			m.addItem((i) => i.setTitle("Only clips about this").setIcon("list-filter").onClick(() => plugin.openLibrary({ about: [e.path] })));
-			m.showAtMouseEvent(ev);
-		});
+		onMenu(
+			b,
+			(ev) => {
+				const m = new Menu();
+				m.addItem((i) => i.setTitle(`Open ${e.name}`).setIcon("file-text").onClick(() => void plugin.openNote(e.path)));
+				m.addItem((i) => i.setTitle("Only clips about this").setIcon("list-filter").onClick(() => plugin.openLibrary({ about: [e.path] })));
+				showMenu(m, ev, { from: b });
+			},
+			true,
+		);
 	}
 }
 
@@ -383,6 +486,7 @@ export class RelatedModal extends SuggestModal<RelatedClip> {
 		private list: RelatedClip[],
 	) {
 		super(plugin.app);
+		backOnClose(this);
 		this.setPlaceholder("Clips related to this one");
 		this.setInstructions(
 			pickerKeys("pick words", [
@@ -453,6 +557,7 @@ export class UsesModal extends Modal {
 		private clip: Clip,
 	) {
 		super(plugin.app);
+		backOnClose(this);
 	}
 
 	onOpen() {
@@ -498,6 +603,7 @@ export class TagsModal extends Modal {
 		private clips: Clip[],
 	) {
 		super(plugin.app);
+		backOnClose(this);
 	}
 
 	private own(c: Clip): string[] {
@@ -507,6 +613,13 @@ export class TagsModal extends Modal {
 	onOpen() {
 		this.modalEl.addClass("oc-modal");
 		this.setTitle(this.clips.length === 1 ? "Tags" : `Tags for ${plural(this.clips.length, "clip")}`);
+		// Ctrl+Enter saves from anywhere in the box, a tag button too.
+		this.scope.register(["Mod"], "Enter", (e) => {
+			e.preventDefault();
+			this.save();
+			this.close();
+			return false;
+		});
 		this.draw();
 		if (this.plugin.ai.usable() && this.clips.length <= 24) void this.ideas();
 	}
@@ -540,7 +653,7 @@ export class TagsModal extends Modal {
 				this.draw();
 			});
 		}
-		const input = contentEl.createEl("input", { cls: "oc-tag-input", attr: { type: "text", placeholder: "Add a tag, then Enter", enterkeyhint: "done" } });
+		const input = contentEl.createEl("input", { cls: "oc-tag-input", attr: { type: "text", placeholder: "Add a tag, then Enter. Enter again saves.", enterkeyhint: "done" } });
 		const sugg = contentEl.createDiv({ cls: "oc-tag-sugg" });
 		const all = this.plugin.store.allTags();
 		const showSugg = () => {
@@ -565,9 +678,13 @@ export class TagsModal extends Modal {
 		input.addEventListener("input", showSugg);
 		input.addEventListener("keydown", (e) => {
 			if (e.isComposing) return;
-			if (e.key === "Enter") {
+			if (e.key === "Enter" && !(e.ctrlKey || e.metaKey)) {
 				e.preventDefault();
-				add(input.value);
+				// Enter with nothing typed saves, so the keyboard needs no trip to the Save button.
+				if (!input.value.trim()) {
+					this.save();
+					this.close();
+				} else add(input.value);
 			}
 		});
 		showSugg();
@@ -645,6 +762,7 @@ export class NotePicker extends FuzzySuggestModal<TFile> {
 		placeholder = "Put it in which note?",
 	) {
 		super(app);
+		backOnClose(this);
 		this.setPlaceholder(placeholder);
 		this.setInstructions(pickerKeys("pick"));
 	}
@@ -675,6 +793,7 @@ export class FolderPicker extends FuzzySuggestModal<TFolder> {
 		private onPick: (f: TFolder) => void,
 	) {
 		super(app);
+		backOnClose(this);
 		this.setPlaceholder("Pick a folder");
 		this.setInstructions(pickerKeys("pick"));
 	}
@@ -701,6 +820,7 @@ export class ListPicker<T> extends FuzzySuggestModal<{ label: string; hint: stri
 		placeholder: string,
 	) {
 		super(app);
+		backOnClose(this);
 		this.setPlaceholder(placeholder);
 		this.setInstructions(pickerKeys("pick"));
 	}

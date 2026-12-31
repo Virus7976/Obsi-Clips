@@ -1222,3 +1222,36 @@ button.oc-analysis-btn { display: inline-flex; align-items: center; gap: 4px; pa
 .oc-near-word.is-used .tree-item-inner > span:first-child { color: var(--text-faint); }
 .oc-near-used { color: var(--color-green); display: inline-flex; }
 .oc-near-used svg { width: var(--icon-xs); height: var(--icon-xs); }
+/* A box with no look of its own, so Sidebar Jump reaches the buttons in it (see jumpLine). */
+.oc-jump-line { display: contents; }
+
+/* One cursor: a clear ring on the row the keyboard is on, in Sidebar Jump's colour when it is there. */
+.oc-panel [data-oc-stop]:focus-visible,
+.oc-library [data-oc-stop]:focus-visible,
+.oc-library .oc-card[data-oc-stop]:not(.is-quiet):focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 2px var(--sidebar-jump-color, var(--interactive-accent));
+}
+/* No second ring: a row Sidebar Jump marked earlier shows none while the keyboard is on another. */
+.workspace-leaf .oc-panel .sidebar-jump-cursor.sidebar-jump-cursor.sidebar-jump-cursor:not(:focus-visible),
+.workspace-leaf .oc-library .sidebar-jump-cursor.sidebar-jump-cursor.sidebar-jump-cursor:not(:focus-visible) {
+	box-shadow: none;
+	background-color: transparent;
+}
+
+/* The keys of the row you are on, at the bottom, as Obsidian's quick switcher lists its keys. */
+.oc-key-hints {
+	flex: none;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-start;
+	gap: 2px var(--size-4-3);
+	padding: var(--size-4-1) var(--size-4-3);
+	border-top: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+.oc-key-hints.is-hidden { display: none; }
+/* Obsidian's status bar sits over the bottom of the right side bar. */
+body:not(.is-mobile) .mod-right-split .oc-key-hints { margin-bottom: calc(var(--status-bar-font-size, 12px) * 2 + 6px); }
+.oc-key-hints .prompt-instruction-command { margin-right: var(--size-2-2); font-weight: var(--font-semibold); color: var(--text-normal); }

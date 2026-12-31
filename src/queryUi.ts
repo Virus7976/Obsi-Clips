@@ -2,7 +2,7 @@
 import { Menu, setIcon } from "obsidian";
 import type ClipsPlugin from "./main";
 import { COLORS, GROUPS, KINDS, SORTS, clearFilters, filterCount, splitSearch, type Query, type SortKey } from "./model";
-import { ListPicker } from "./ui";
+import { ListPicker, showMenu } from "./ui";
 import { ENTITY_KINDS } from "./analysis";
 
 /** Only in the side bar: the clips that fit the open note come first. */
@@ -112,7 +112,7 @@ export function filterMenu(plugin: ClipsPlugin, q: Query, e: MouseEvent, done: (
 			apply();
 		}));
 	}
-	m.showAtMouseEvent(e);
+	showMenu(m, e);
 }
 
 /** The filters that are on, as pills: a click takes one off. */
@@ -181,7 +181,7 @@ export function sortMenu(q: Query, e: MouseEvent, done: () => void, fit = false)
 				done();
 			}),
 	);
-	m.showAtMouseEvent(e);
+	showMenu(m, e);
 }
 
 export function groupMenu(q: Query, e: MouseEvent, done: () => void, foldAll: (fold: boolean) => void) {
@@ -201,5 +201,5 @@ export function groupMenu(q: Query, e: MouseEvent, done: () => void, foldAll: (f
 		m.addItem((i) => i.setTitle("Fold all groups").setIcon("chevrons-down-up").onClick(() => foldAll(true)));
 		m.addItem((i) => i.setTitle("Open all groups").setIcon("chevrons-up-down").onClick(() => foldAll(false)));
 	}
-	m.showAtMouseEvent(e);
+	showMenu(m, e);
 }

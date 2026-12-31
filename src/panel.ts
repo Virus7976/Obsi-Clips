@@ -3,14 +3,16 @@ import { ItemView, MarkdownView, Menu, Platform, setIcon, TFile, type WorkspaceL
 import type ClipsPlugin from "./main";
 import { blend, Relater } from "./relate";
 import { GET_MB } from "./meaning";
-import { aiFind, clipCard, kindName, type CardOptions } from "./ui";
+import { aiFind, clipCard, kindName, menuOpenOrJustShut, onMenu, showMenu, type CardOptions } from "./ui";
 import { ENTITY_KINDS } from "./analysis";
 import type { AnalysisInfo } from "./analysisIndex";
 import { clearFilters, filterCount, groupHits, runQuery, searchFilters, sourcesFor, splitSearch, type Clip, type Hit, type Query, type SortKey } from "./model";
 import { filterChips, filterMenu, groupMenu, sortMenu } from "./queryUi";
 import { plural } from "./text";
 import { gather, waitingHere } from "./tools";
-import { holdFocus, ListPlace, listKeys, searchKeys, viewScope } from "./vim";
+import { holdFocus, KeysModal, ListPlace, searchKeys } from "./vim";
+import { Nav, stop } from "./nav";
+import { onKeys } from "./focus";
 import { markCurrentCard } from "./jump";
 import { drawNear } from "./nearby/draw";
 
@@ -44,6 +46,7 @@ export class PanelView extends ItemView {
 	private picksTried = "";
 	private typeTimer = 0;
 	private bodyEl!: HTMLElement;
+	private nav!: Nav;
 	private headEl!: HTMLElement;
 	private searchEl!: HTMLInputElement;
 	private deeperBtn!: HTMLElement;
@@ -138,7 +141,7 @@ export class PanelView extends ItemView {
 			void this.draw();
 			this.searchEl.focus();
 		});
-		this.chipsEl = root.createDiv({ cls: "oc-chips is-hidden" });
+		this.chipsEl = root.createDiv({ cls: "oc-chips tree-item is-hidden" });
 		this.headEl = root.createDiv({ cls: "oc-panel-head" });
 		// For Sidebar Jump: what scrolls, and the clip you were on. Its rows stay Obsidian's own, so a card keeps its Enter.
 		this.bodyEl = root.createDiv({ cls: "oc-panel-body", attr: { "data-sidebar-jump-scroll": "" } });
@@ -147,13 +150,34 @@ export class PanelView extends ItemView {
 			this.lastId = (e.target as HTMLElement).closest<HTMLElement>(".oc-card")?.dataset.id ?? this.lastId;
 			markCurrentCard(this.bodyEl, this.lastId);
 		});
-		const keys = { last: () => this.lastId, plugin: this.plugin, list: this.bodyEl, search: this.searchEl, deeper: () => this.searchDeeper(), filter: () => this.filterBtn.click() };
-		this.registerDomEvent(this.searchEl, "keydown", searchKeys(keys, () => {
-			this.searchEl.value = "";
-			void this.draw();
+		// One cursor, and the keys of the row it is on (see nav.ts).
+		this.nav = new Nav({
+			plugin: this.plugin,
+			view: this,
+			root,
+			toolbar: bar,
+			search: this.searchEl,
+			more: () => this.bodyEl.querySelector<HTMLElement>("button.oc-more:not(.oc-deeper)")?.click(),
+			deeper: () => this.searchDeeper(),
+			filter: () => this.filterBtn.click(),
+			back: () => this.plugin.target.backToNote(),
+			help: () => new KeysModal(this.app).open(),
+		});
+		this.registerDomEvent(this.searchEl, "keydown", searchKeys({
+			plugin: this.plugin,
+			search: this.searchEl,
+			toList: () => this.nav.toList(),
+			toTools: () => bar.querySelector<HTMLElement>(".clickable-icon:not(.is-hidden)")?.focus(),
+			deeper: () => this.searchDeeper(),
+			clear: () => {
+				this.searchEl.value = "";
+				void this.draw();
+			},
 		}));
-		this.registerDomEvent(this.bodyEl, "keydown", listKeys(keys));
-		viewScope(this, keys);
+		// The Esc that closed a menu is for the menu, not Obsidian's "back to the note".
+		this.registerDomEvent(this.containerEl, "keydown", (e) => {
+			if (e.key === "Escape" && menuOpenOrJustShut()) e.preventDefault();
+		});
 
 		this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => {
 			if (leaf?.view instanceof MarkdownView) this.follow(leaf.view.file);
@@ -251,7 +275,8 @@ export class PanelView extends ItemView {
 	 * Each opens its note; the people and ideas open from a menu, most linked first.
 	 */
 	private analysisRow(head: HTMLElement, info: AnalysisInfo) {
-		const row = head.createDiv({ cls: "oc-analysis-row" });
+		// "tree-item": Sidebar Jump stops on buttons in one, so j and k reach these as they reach the clips.
+		const row = head.createDiv({ cls: "oc-analysis-row tree-item" });
 		const btn = (text: string, icon: string, path: string, title = "") => {
 			const b = row.createEl("button", { cls: "oc-link-btn oc-analysis-btn", attr: { type: "button", title } });
 			setIcon(b.createSpan({ cls: "oc-analysis-icon" }), icon);
@@ -274,7 +299,7 @@ export class PanelView extends ItemView {
 				m.addItem((i) => i.setTitle(k.head).setIsLabel(true));
 				for (const x of list.slice(0, 12)) m.addItem((i) => i.setTitle(hub(x.path) ? `${x.name} (${hub(x.path)})` : x.name).onClick(() => void this.plugin.openNote(x.path)));
 			}
-			m.showAtMouseEvent(e);
+			showMenu(m, e, { from: people });
 		});
 	}
 
@@ -336,7 +361,7 @@ export class PanelView extends ItemView {
 
 	async draw() {
 		if (!this.bodyEl) return;
-		const back = holdFocus(this.bodyEl);
+		const back = holdFocus(this.contentEl);
 		this.q.text = this.searchEl.value.trim();
 		if (!this.drawing) this.top = this.place.get();
 		// The same list again keeps its place. A new search, filter or note starts at the top.
@@ -360,10 +385,15 @@ export class PanelView extends ItemView {
 		this.sortBtn.toggleClass("is-active", this.sort !== "fit" && this.sort !== "relevance");
 		this.groupBtn.toggleClass("is-active", this.q.group !== "source");
 		this.followBtn.toggleClass("is-active", this.plugin.settings.panelFollow);
-		this.followBtn.setAttr("aria-label", this.plugin.settings.panelFollow ? "Following the paragraph. Click to show clips for the whole note." : "Follow the paragraph");
+		this.followBtn.setAttr("aria-label", this.plugin.settings.panelFollow ? "Following the paragraph. Turn off to show clips for the whole note." : "Follow the paragraph");
 		// The AI button shows only with AI set up, and is lit while AI's part is shown for this search.
 		this.deeperBtn.toggleClass("is-hidden", !this.plugin.ai.usable());
 		this.deeperBtn.toggleClass("is-active", !!this.meaning && this.meaning.query === this.words());
+		// Buttons under the clips and the chips above them are rows the cursor stops on too.
+		this.contentEl.querySelectorAll<HTMLElement>(".oc-jump-line button, .oc-empty button, .oc-chips [role='button'], .oc-chips button, .oc-analysis-row button").forEach((b) => {
+			if (!b.hasAttribute("data-oc-stop")) stop(b, "button");
+		});
+		this.nav.keepHintsLast();
 		back();
 	}
 
@@ -529,7 +559,7 @@ export class PanelView extends ItemView {
 		const shownIds = new Set<string>();
 		const saved = waitingHere(this.plugin, f.path);
 		if (saved.length) {
-			const gatherBtn = head.createEl("button", { cls: "oc-link-btn oc-analysis-btn", text: `Gather ${saved.length} saved`, attr: { type: "button", title: "Put the highlights saved for this note in, as an outline" } });
+			const gatherBtn = jumpLine(head).createEl("button", { cls: "oc-link-btn oc-analysis-btn", text: `Gather ${saved.length} saved`, attr: { type: "button", title: "Put the highlights saved for this note in, as an outline" } });
 			gatherBtn.addEventListener("click", () => void gather(this.plugin));
 			for (const c of saved) shownIds.add(c.id);
 			this.results(body, saved.map((c) => ({ c })), { keyOf: () => "Saved for this note", card: () => ({ take: true }) });
@@ -558,10 +588,10 @@ export class PanelView extends ItemView {
 		const why = new Map(order.map((r) => [r.id, r.why]));
 		this.results(body, order.map((r) => store.byId.get(r.id)).filter((c): c is Clip => !!c).map((c) => ({ c })), { card: (c) => this.look(why.get(c.id)) });
 		if (order.length < max) {
-			const more = body.createEl("button", { cls: "oc-link-btn oc-more", text: this.plugin.settings.panelMore === "all" ? `Show all ${max}` : `Show ${Math.min(this.step, max - order.length)} more`, attr: { type: "button" } });
-			more.addEventListener("click", () => {
+			const more = jumpLine(body).createEl("button", { cls: "oc-link-btn oc-more", text: this.plugin.settings.panelMore === "all" ? `Show all ${max}` : `Show ${Math.min(this.step, max - order.length)} more`, attr: { type: "button" } });
+			more.addEventListener("click", (e) => {
 				this.shown = this.plugin.settings.panelMore === "all" ? max : (this.shown || this.step) + this.step;
-				void this.draw();
+				void this.drawMore(e);
 			});
 		}
 
@@ -664,10 +694,10 @@ export class PanelView extends ItemView {
 			left -= drawn;
 		}
 		if (left > 0 || hits.length <= this.page) return;
-		const more = body.createEl("button", { cls: "oc-link-btn oc-more", text: "Show more", attr: { type: "button" } });
-		more.addEventListener("click", () => {
+		const more = jumpLine(body).createEl("button", { cls: "oc-link-btn oc-more", text: "Show more", attr: { type: "button" } });
+		more.addEventListener("click", (e) => {
 			this.page += PAGE;
-			void this.draw();
+			void this.drawMore(e);
 		});
 	}
 
@@ -724,7 +754,7 @@ export class PanelView extends ItemView {
 			return show.length;
 		}
 		this.groupKeys.add(key);
-		const title = group.createDiv({ cls: "search-result-file-title tree-item-self is-clickable", attr: { role: "button", tabindex: "0", "aria-expanded": String(!shut) } });
+		const title = stop(group.createDiv({ cls: "search-result-file-title tree-item-self is-clickable", attr: { role: "button", tabindex: "0", "aria-expanded": String(!shut), "data-oc-key": "group:" + key } }), "group");
 		const arrow = title.createDiv({ cls: "tree-item-icon collapse-icon" + (shut ? " is-collapsed" : "") });
 		setIcon(arrow, "right-triangle");
 		title.createDiv({ cls: "tree-item-inner", text: label });
@@ -746,24 +776,35 @@ export class PanelView extends ItemView {
 			arrow.toggleClass("is-collapsed", fold);
 			title.setAttr("aria-expanded", String(!fold));
 		});
-		// Enter or Space folds, as in Obsidian's own tree; left folds and right opens.
-		title.addEventListener("keydown", (e) => {
-			const fold = this.folded.has(key);
-			if (e.key === "Enter" || e.key === " " || (e.key === "ArrowLeft" && !fold) || (e.key === "ArrowRight" && fold)) {
-				e.preventDefault();
-				title.click();
-			}
+		// Enter or Space folds, as in Obsidian's own tree. h and l are in nav.ts.
+		onKeys(title, (e) => {
+			if (e.key !== "Enter" && e.key !== " ") return false;
+			title.click();
+			return true;
 		});
 		const from = items[0].c.places[0]?.path;
 		if (!o.keyOf && this.q.group === "source" && from)
-			title.addEventListener("contextmenu", (e) => {
-				e.preventDefault();
+			onMenu(title, (e) => {
 				const m = new Menu();
 				m.addItem((i) => i.setTitle("Only clips from this one").setIcon("list-filter").onClick(() => this.onlySource(from)));
 				m.addItem((i) => i.setTitle("Open its note").setIcon("file-text").onClick(() => void this.plugin.openPlace(items[0].c)));
-				m.showAtMouseEvent(e);
+				showMenu(m, e, { from: title });
 			});
 		return shut ? 0 : show.length;
+	}
+
+	/**
+	 * Draws more clips after Show more. Pressed from the keyboard (a click with no mouse behind it), the cursor goes
+	 * to the first new clip, since the button is gone.
+	 */
+	private async drawMore(e: MouseEvent) {
+		const had = this.bodyEl.querySelectorAll(".oc-card").length;
+		await this.draw();
+		if (e.detail !== 0) return;
+		const cards = this.bodyEl.querySelectorAll<HTMLElement>(".oc-card");
+		const first = cards[Math.min(had, cards.length - 1)];
+		first?.focus();
+		first?.scrollIntoView({ block: "nearest" });
 	}
 
 	/** An icon button in the top row, as Obsidian makes them above the file list. */
@@ -771,11 +812,11 @@ export class PanelView extends ItemView {
 		const b = bar.createDiv({ cls: "clickable-icon nav-action-button", attr: { "aria-label": label, role: "button", tabindex: "0" } });
 		setIcon(b, icon);
 		b.addEventListener("click", click);
-		b.addEventListener("keydown", (e) => {
-			if (e.key !== "Enter" && e.key !== " ") return;
-			e.preventDefault();
+		onKeys(b, (e) => {
+			if (e.key !== "Enter" && e.key !== " ") return false;
 			const r = b.getBoundingClientRect();
 			click(new MouseEvent("click", { clientX: r.left, clientY: r.bottom, view: b.win }));
+			return true;
 		});
 		return b;
 	}
@@ -796,7 +837,7 @@ export class PanelView extends ItemView {
 					}),
 			);
 		}
-		m.showAtMouseEvent(e);
+		showMenu(m, e);
 	}
 
 	/** How many clips show at first and with each Show more. */
@@ -888,7 +929,7 @@ export class PanelView extends ItemView {
 			return;
 		}
 		if (none) this.empty("No clips match", "Nothing close in meaning either. AI can look deeper.", "Search deeper with AI", () => void this.findByMeaning(query));
-		else body.createEl("button", { cls: "oc-link-btn oc-more oc-deeper", text: "Search deeper with AI", attr: { type: "button" } }).addEventListener("click", () => void this.findByMeaning(query));
+		else jumpLine(body).createEl("button", { cls: "oc-link-btn oc-more oc-deeper", text: "Search deeper with AI", attr: { type: "button" } }).addEventListener("click", () => void this.findByMeaning(query));
 	}
 
 	private empty(title: string, text: string, button: string, onClick: () => void) {
@@ -897,6 +938,14 @@ export class PanelView extends ItemView {
 		box.createDiv({ cls: "oc-empty-text", text });
 		if (button) box.createEl("button", { cls: "mod-cta", text: button }).addEventListener("click", onClick);
 	}
+}
+
+/**
+ * A box with no look of its own around buttons under the clips. Sidebar Jump stops on buttons inside a
+ * "tree-item", so j and k reach them, as they reach the clips; buttons side by side are one stop, h and l move.
+ */
+function jumpLine(parent: HTMLElement): HTMLElement {
+	return parent.createDiv({ cls: "tree-item oc-jump-line" });
 }
 
 function toList(v: unknown): string[] {

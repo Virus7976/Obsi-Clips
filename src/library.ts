@@ -2,11 +2,12 @@
 import { ItemView, Menu, Platform, setIcon, type WorkspaceLeaf } from "obsidian";
 import type ClipsPlugin from "./main";
 import { GROUPS, SORTS, clearFilters, filterCount, groupHits, runQuery, splitSearch, type Clip, type Hit, type Query } from "./model";
-import { aiFind, clipCard, iconButton, kindName, TagsModal } from "./ui";
+import { aiFind, clipCard, iconButton, kindName, menuOpenOrJustShut, showMenu, TagsModal } from "./ui";
 import { filterChips, filterMenu, groupMenu, sortMenu } from "./queryUi";
 import { fuzzyMatch, plural } from "./text";
 import { GET_MB } from "./meaning";
-import { holdFocus, ListPlace, listKeys, searchKeys, viewScope } from "./vim";
+import { holdFocus, KeysModal, ListPlace, searchKeys } from "./vim";
+import { Nav, stop } from "./nav";
 import { jumpGroup, markCurrentCard } from "./jump";
 
 export const LIBRARY_VIEW = "clips-library";
@@ -24,6 +25,7 @@ export class LibraryView extends ItemView {
 	private groupBtn!: ToolButton;
 	private selectBar!: HTMLElement;
 	private place!: ListPlace;
+	private nav!: Nav;
 	/** The clip that had the cursor last in this search. */
 	private lastId = "";
 	private hits: Hit[] = [];
@@ -117,17 +119,48 @@ export class LibraryView extends ItemView {
 			// The clip you were on is where Sidebar Jump starts.
 			markCurrentCard(this.listEl, this.lastId);
 		});
-		const keys = { last: () => this.lastId, plugin: this.plugin, list: this.listEl, search: this.searchEl, all: () => this.more?.(1000), deeper: () => this.searchDeeper(), flush: () => this.flushSearch(), filter: () => this.filterBtn.el.querySelector<HTMLElement>(".text-icon-button")?.click() };
-		this.registerDomEvent(this.searchEl, "keydown", searchKeys(keys, () => {
-			this.searchEl.value = "";
-			this.onSearch();
+		// One cursor, and the keys of the card it is on (see nav.ts). Cards sit side by side: h j k l move as they look.
+		this.nav = new Nav({
+			plugin: this.plugin,
+			view: this,
+			root,
+			toolbar: bar,
+			search: this.searchEl,
+			grid: () => this.listEl.hasClass("is-grid"),
+			all: () => this.more?.(1000),
+			load: () => {
+				const had = this.shown;
+				this.more?.();
+				return this.shown > had;
+			},
+			deeper: () => this.searchDeeper(),
+			escape: () => this.stopSelecting(),
+			filter: () => this.filterBtn.el.querySelector<HTMLElement>(".text-icon-button")?.click(),
+			back: () => this.plugin.target.backToNote(),
+			help: () => new KeysModal(this.app).open(),
+		});
+		this.registerDomEvent(this.searchEl, "keydown", searchKeys({
+			plugin: this.plugin,
+			search: this.searchEl,
+			toList: () => this.nav.toList(),
+			toTools: () => bar.querySelector<HTMLElement>(".text-icon-button")?.focus(),
+			deeper: () => this.searchDeeper(),
+			flush: () => this.flushSearch(),
+			clear: () => {
+				this.searchEl.value = "";
+				this.onSearch();
+			},
 		}));
-		this.registerDomEvent(this.listEl, "keydown", listKeys(keys));
-		viewScope(this, keys);
 
 		this.registerEvent(this.plugin.store.on("change", () => this.refreshSoon()));
 		this.registerEvent(this.plugin.store.on("state", () => this.refreshSoon()));
 		this.registerDomEvent(this.containerEl, "keydown", (e) => {
+			// The Esc that closed a menu is for the menu. Left alone, Obsidian takes it to mean "back to the
+			// note" and shows the note's tab, so the library and your place in it go out of sight.
+			if (e.key === "Escape" && menuOpenOrJustShut()) {
+				e.preventDefault();
+				return;
+			}
 			if (e.key === "/" && activeDocument.activeElement !== this.searchEl && !(e.target as HTMLElement).closest("input, textarea")) {
 				e.preventDefault();
 				this.searchEl.focus();
@@ -306,7 +339,7 @@ export class LibraryView extends ItemView {
 		m.addItem((i) => i.setTitle(`Used (${used.toLocaleString()}, ${all ? Math.round((used / all) * 100) : 0}%)`).setIcon("check").onClick(() => this.setQuery({ use: "used", sort: "lastUsed", reverse: false })));
 		m.addItem((i) => i.setTitle(`Not used yet (${(all - used).toLocaleString()})`).setIcon("circle-dashed").onClick(() => this.setQuery({ use: "unused" })));
 		if (thisWeek) m.addItem((i) => i.setTitle(`Used this week (${thisWeek})`).setIcon("calendar").onClick(() => this.setQuery({ use: "used", sort: "lastUsed", reverse: false })));
-		m.showAtMouseEvent(e);
+		showMenu(m, e);
 	}
 
 	/** Draws the list again, after a look changes in Settings. */
@@ -319,8 +352,11 @@ export class LibraryView extends ItemView {
 	private more: ((n?: number) => void) | null = null;
 
 	private draw(keep = true) {
-		const back = holdFocus(this.listEl);
+		const back = holdFocus(this.contentEl);
 		this.drawNow(keep ? this.shown : 0);
+		this.contentEl.querySelectorAll<HTMLElement>(".oc-empty button, .oc-deeper, .oc-chips [role='button'], .oc-select-bar button").forEach((b) => {
+			if (!b.hasAttribute("data-oc-stop")) stop(b, "button");
+		});
 		back();
 	}
 
@@ -414,7 +450,7 @@ export class LibraryView extends ItemView {
 			if (g.label) {
 				const sec = list.createDiv({ cls: "oc-group" + (this.collapsed.has(g.key) ? " is-collapsed" : ""), attr: { "data-sidebar-jump-group-box": "" } });
 				// As Bases shows a group: what it is grouped by, its value, and an arrow to fold it.
-				const h = sec.createEl("button", { cls: "bases-group-heading mod-collapsible oc-group-head", attr: { type: "button", "aria-expanded": String(!this.collapsed.has(g.key)) } });
+				const h = stop(sec.createEl("button", { cls: "bases-group-heading mod-collapsible oc-group-head", attr: { type: "button", "aria-expanded": String(!this.collapsed.has(g.key)), "data-oc-key": "group:" + g.key } }), "group");
 				// A heading Sidebar Jump stops on and folds: h folds, l opens.
 				jumpGroup(h, true);
 				h.setAttr("data-sidebar-jump-label", g.label);
@@ -566,7 +602,14 @@ export class LibraryView extends ItemView {
 		m.addSeparator();
 		m.addItem((i) => i.setTitle("Count uses again").setIcon("refresh-cw").onClick(() => void this.plugin.store.rebuild(true)));
 		m.addItem((i) => i.setTitle("Settings").setIcon("settings").onClick(() => this.plugin.openSettings()));
-		m.showAtMouseEvent(e);
+		showMenu(m, e);
+	}
+
+	/** Esc while selecting stops selecting, and the cursor stays on the clip. */
+	private stopSelecting(): boolean {
+		if (!this.selecting) return false;
+		this.toggleSelect();
+		return true;
 	}
 
 	private toggleSelect() {
@@ -583,7 +626,7 @@ export class LibraryView extends ItemView {
 		bar.toggleClass("is-hidden", !this.selecting);
 		if (!this.selecting) return;
 		const n = this.selected.size;
-		bar.createSpan({ cls: "oc-select-count", text: n ? `${n} selected` : "Tap clips to select" });
+		bar.createSpan({ cls: "oc-select-count", text: n ? `${n} selected` : Platform.isMobile ? "Tap clips to select" : "Click clips or press Space to select" });
 		const picked = (): Clip[] => [...this.selected].map((id) => this.plugin.store.byId.get(id)).filter((c): c is Clip => !!c);
 		const btn = (icon: string, label: string, run: () => void) => {
 			const b = iconButton(bar, icon, label, run, "oc-tool oc-tool-icon");

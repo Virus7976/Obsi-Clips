@@ -1,4 +1,4 @@
-import { Notice, PluginSettingTab, type App, type SettingDefinition, type SettingDefinitionItem, type SettingDefinitionPage } from "obsidian";
+import { Notice, Platform, PluginSettingTab, type App, type SettingDefinition, type SettingDefinitionItem, type SettingDefinitionPage } from "obsidian";
 import type ClipsPlugin from "./main";
 import { FolderPicker } from "./ui";
 import { PROVIDERS } from "./settings";
@@ -375,7 +375,8 @@ export class ClipsSettingTab extends PluginSettingTab {
 							{
 								type: "group",
 								items: [
-									toggle("Vim keys", "j and k move between clips. gg and G go to the first and last. y copies, m opens the menu, n shows more, d searches deeper with AI, Esc goes back to your note. Arrow keys always work.", "vimKeys"),
+									toggle("Vim keys", "j and k move between clips. h and l fold and open groups. gg and G go to the first and last, gi to the search. y copies, m opens the menu, Esc goes back to your note. Arrow keys always work.", "vimKeys"),
+									...(Platform.isMobile ? [] : [toggle("Key hints", "A line at the bottom of the side bar and the library with the keys of the row you are on.", "keyHints")]),
 									{ name: "Show all keys", desc: "The list of keys. Press ? on a clip to see it too.", action: () => new KeysModal(this.app).open() },
 								],
 							},

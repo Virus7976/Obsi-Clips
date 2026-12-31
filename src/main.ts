@@ -486,6 +486,18 @@ export default class ClipsPlugin extends Plugin {
 			},
 		});
 		this.addCommand({ id: "name-colours", name: "Name highlight colours", callback: () => nameColours(this) });
+		// The Undo in the last notice (star, archive, colour, tags), for ten minutes after.
+		this.addCommand({
+			id: "undo-last",
+			name: "Undo the last change",
+			icon: "undo-2",
+			checkCallback: (checking) => {
+				const u = this.undoLast;
+				if (!u || Date.now() - u.at > 10 * 60000) return false;
+				if (!checking) u.run();
+				return true;
+			},
+		});
 		this.addCommand({
 			id: "make-clip-note",
 			name: "Make this Web Clipper note a clip",
@@ -999,13 +1011,25 @@ export default class ClipsPlugin extends Plugin {
 			new Notice(msg);
 			return 0;
 		}
-		const n = new Notice(msg + " ", 6000);
+		this.undoIn(new Notice(msg + " ", 6000), () => setFlag(get, set, changed, flag, !on));
+		return changed.length;
+	}
+
+	/** The Undo of the last notice that had one, for the command: the keyboard needs no trip to the notice. */
+	private undoLast: { run: () => void; at: number } | null = null;
+
+	/** Puts Undo in a notice, and makes it what the command "Undo the last change" runs. */
+	undoIn(n: Notice, run: () => void): void {
+		const go = () => {
+			if (this.undoLast?.run === go) this.undoLast = null;
+			n.hide();
+			run();
+		};
 		n.messageEl.createEl("a", { text: "Undo", href: "#" }).addEventListener("click", (e) => {
 			e.preventDefault();
-			setFlag(get, set, changed, flag, !on);
-			n.hide();
+			go();
 		});
-		return changed.length;
+		this.undoLast = { run: go, at: Date.now() };
 	}
 
 	/** Opens the clip's note at the clip. */

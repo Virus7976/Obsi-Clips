@@ -108,6 +108,8 @@ export interface Settings {
 	panelOnStart: boolean;
 	/** j, k, gg, G and other Vim letters move and act on clips in the side bar and the library. */
 	vimKeys: boolean;
+	/** A line at the bottom of the side bar and the library with the keys of the row you are on. Desktop only. */
+	keyHints: boolean;
 
 	/** Your own word for each highlight colour, like { yellow: "Idea" }. Wins over the Obsi apps' colour key notes. */
 	colourNames: Record<string, string>;
@@ -156,6 +158,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	hideIds: true,
 	panelOnStart: false,
 	vimKeys: true,
+	keyHints: true,
 	colourNames: {},
 	writingRecent: [],
 	gatherBy: "",

@@ -5,6 +5,7 @@ import { nearCopies } from "./match";
 import { runQuery, EMPTY_QUERY, type Clip, type Hit } from "./model";
 import { parseClips } from "./parse";
 import { clipCard, FolderPicker, kindIcon, markText, usedLabel } from "./ui";
+import { backOnClose, keepFocus } from "./focus";
 import { clip as cut, plural } from "./text";
 import { jumpRow, pickerKeys } from "./jump";
 
@@ -22,6 +23,7 @@ export class ClipSuggest extends SuggestModal<Hit> {
 		private initial = "",
 	) {
 		super(plugin.app);
+		backOnClose(this);
 		this.modalEl.addClass("oc-suggest");
 		this.setPlaceholder("Search clips, #tag, color:, from:, about:, since:7");
 		this.limit = 80;
@@ -114,6 +116,7 @@ export class TidyModal extends Modal {
 
 	constructor(private plugin: ClipsPlugin) {
 		super(plugin.app);
+		backOnClose(this);
 	}
 
 	onOpen() {
@@ -135,6 +138,15 @@ export class TidyModal extends Modal {
 		const untagged = live.filter((c) => !c.tags.length);
 		const broken = this.broken();
 		const tabs = contentEl.createDiv({ cls: "oc-tabs", attr: { role: "tablist" } });
+		// Left and right move between the tabs, as in a tab list.
+		tabs.addEventListener("keydown", (e) => {
+			if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+			const all = Array.from(tabs.querySelectorAll<HTMLElement>(".oc-tab"));
+			const i = all.indexOf(e.target as HTMLElement);
+			if (i < 0) return;
+			e.preventDefault();
+			all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length].click();
+		});
 		const tab = (id: TidyTab, label: string, n: number) => {
 			const b = tabs.createEl("button", { cls: "oc-tab" + (this.tab === id ? " is-on" : ""), attr: { type: "button", role: "tab", "aria-selected": String(this.tab === id), "data-sidebar-jump-tab": "" } });
 			if (this.tab === id) b.setAttr("aria-current", "page");
@@ -142,7 +154,9 @@ export class TidyModal extends Modal {
 			b.createSpan({ cls: "oc-fchip-n", text: String(n) });
 			b.addEventListener("click", () => {
 				this.tab = id;
-				this.draw();
+				keepFocus(contentEl, () => this.draw());
+				// The cursor goes with the tab picked, from a click or the arrow keys.
+				contentEl.querySelector<HTMLElement>(".oc-tab.is-on")?.focus();
 			});
 		};
 		tab("same", "In two notes", same.length);
@@ -185,7 +199,7 @@ export class TidyModal extends Modal {
 					});
 					row.createEl("button", { cls: "oc-chip", text: "Archive this", attr: { type: "button" } }).addEventListener("click", () => {
 						this.plugin.toggleArchive(c);
-						this.draw();
+						keepFocus(contentEl, () => this.draw());
 					});
 				}
 			}
@@ -296,6 +310,7 @@ export class SetupModal extends Modal {
 
 	constructor(private plugin: ClipsPlugin) {
 		super(plugin.app);
+		backOnClose(this);
 	}
 
 	onOpen() {
@@ -307,7 +322,7 @@ export class SetupModal extends Modal {
 			if (have.length) for (const x of g) x.on = have.includes(x.path);
 			for (const p of have) if (!g.some((x) => x.path === p)) g.unshift({ path: p, clips: 0, notes: 0, on: true });
 			this.guesses = g;
-			this.draw();
+			keepFocus(this.contentEl, () => this.draw());
 		});
 	}
 
@@ -345,7 +360,7 @@ export class SetupModal extends Modal {
 		add.addEventListener("click", () => {
 			new FolderPicker(this.app, (f) => {
 				if (!this.guesses?.some((g) => g.path === f.path)) this.guesses?.push({ path: f.path, clips: 0, notes: 0, on: true });
-				this.draw();
+				keepFocus(this.contentEl, () => this.draw());
 			}).open();
 		});
 		const bar = contentEl.createDiv({ cls: "modal-button-container" });

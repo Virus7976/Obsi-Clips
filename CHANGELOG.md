@@ -1,5 +1,22 @@
 # What's new
 
+## 1.6.0 (31 Dec 2026)
+
+**Vim keys that go where you expect.**
+
+- One cursor, one ring. Clips owns the keys in its side bar and library, so Sidebar Jump no longer moves a second cursor there.
+- Side bar: j and k move one row in the order you see them. h folds a group or goes up to it, l opens it. gg and G go to the top and bottom, { and } go between groups, and 3j moves three rows.
+- Library: h, j, k and l move across the cards as they look on screen.
+- k on the first clip goes up to the toolbar. There h and l move along it, and j comes back to your clip.
+- gi or / goes to the search box. Enter, Down or Esc come back to the same clip, with the search kept.
+- The cursor stays on your clip when a new clip arrives, a group folds, the list refreshes or a menu closes.
+- A key hints line at the bottom shows the keys of the row you are on. Turn it off in Settings, under Keys, "Key hints".
+- Esc after a menu stays in Clips, and focus goes back to the card you were on, also after every pop-up.
+- "Show all", "Show more", "Gather" and "Search deeper" can be reached with keys. Show more puts you on the first new clip.
+- Library select mode: Enter and Space tick a clip, Esc stops selecting.
+- New command: "Undo the last change", for 10 minutes.
+- The Menu key opens one menu, and it stays open.
+
 ## 1.5.0 (31 Dec 2026)
 
 **Nearby is part of Clips now.**

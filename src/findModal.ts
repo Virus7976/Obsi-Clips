@@ -11,6 +11,7 @@ import { rowMenu } from "./rowMenu";
 import { pickerKeys } from "./jump";
 import { ASK_KEYS, ASK_PROVIDER, askItem, KR_ENTITY, KR_ENTITY_KEYS, KR_KEYS, KR_PROVIDER, knowledgeItems, mayMatch } from "./knowledgeUi";
 import { looksLikeQuestion } from "./ask";
+import { backOnClose } from "./focus";
 
 /** The note you write in, as plain data for other plugins and for ranking. */
 export function noteContext(plugin: ClipsPlugin, f: TFile | null): FindContext {
@@ -80,6 +81,7 @@ export class FindModal extends SuggestModal<Row> {
 		private opts: { initial?: string; pick?: (row: Row, clip: Clip | undefined) => void; skip?: Set<string> } = {},
 	) {
 		super(plugin.app);
+		backOnClose(this);
 		this.modalEl.addClass("oc-suggest", "oc-find");
 		this.setPlaceholder(opts.pick ? "Find something to add" : "Find anything you saved: words, #tag, from:, since:7");
 		this.limit = 80;

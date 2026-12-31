@@ -2,6 +2,7 @@
 // note, and acting on the clip under the cursor.
 import { FuzzySuggestModal, MarkdownView, Modal, Notice, Platform, Setting, setIcon, TFile, type FuzzyMatch } from "obsidian";
 import type ClipsPlugin from "./main";
+import { backOnClose, keepFocus } from "./focus";
 import { APP_COLOURS, colourLabel, colourName, findColour, isKeyNote, KEY_NOTE, mergeWords, parseKeyNote, recolourLines, type ColourWords } from "./colours";
 import type { Clip, Place } from "./model";
 import { insertAtCursor, safeCursor, wayById, wayText } from "./insert";
@@ -84,6 +85,7 @@ export class ColourPicker extends FuzzySuggestModal<ColourItem> {
 		private withNone = true,
 	) {
 		super(plugin.app);
+		backOnClose(this);
 		this.setPlaceholder(placeholder);
 		this.setInstructions(pickerKeys("pick"));
 	}
@@ -120,6 +122,7 @@ class ColourWordModal extends Modal {
 		private id: string,
 	) {
 		super(plugin.app);
+		backOnClose(this);
 	}
 
 	onOpen(): void {
@@ -186,11 +189,7 @@ async function applyColour(plugin: ClipsPlugin, c: Clip, p: Place, id: string): 
 
 /** A notice with Undo, which puts the note back when nothing else changed it since. */
 function undoNotice(plugin: ClipsPlugin, f: TFile, before: string, after: string, text: string): void {
-	const n = new Notice(text + " ", 8000);
-	const undo = n.messageEl.createEl("a", { text: "Undo", href: "#" });
-	undo.addEventListener("click", (e) => {
-		e.preventDefault();
-		n.hide();
+	plugin.undoIn(new Notice(text + " ", 8000), () => {
 		void plugin.app.vault.process(f, (body) => {
 			if (body !== after) {
 				new Notice("The note changed since, so it was left as it is.");
@@ -281,6 +280,7 @@ class EntityPicker extends FuzzySuggestModal<EntityItem> {
 		private items: EntityItem[],
 	) {
 		super(plugin.app);
+		backOnClose(this);
 		this.setPlaceholder("Go to a person, place or idea");
 		this.setInstructions(pickerKeys("open the note", [{ command: MOD_ENTER, purpose: "show its clips" }]));
 		this.scope.register(["Mod"], "Enter", (e) => {
@@ -384,6 +384,7 @@ export class GatherModal extends Modal {
 		extras: FindItem[] = [],
 	) {
 		super(plugin.app);
+		backOnClose(this);
 		this.entries = [...clips.map((c) => ({ id: c.id, clip: c })), ...extras.map((it) => ({ id: it.id, item: it }))];
 		// You picked the saved ones already, so they are the ones ticked. With none, the best 12 clips.
 		for (const e of saved.size ? this.entries.filter((x) => saved.has(x.id)) : this.entries.filter((x) => x.clip).slice(0, 12)) this.picked.add(e.id);
@@ -445,7 +446,7 @@ export class GatherModal extends Modal {
 					this.by = v as GatherBy;
 					this.plugin.settings.gatherBy = v;
 					this.plugin.saveSoon();
-					this.draw();
+					keepFocus(this.contentEl, () => this.draw());
 				});
 			});
 		const list = el.createDiv({ cls: "oc-gather-list", attr: { "data-sidebar-jump-scroll": "" } });
@@ -501,7 +502,7 @@ export class GatherModal extends Modal {
 			pick: (r, clip) => {
 				if (!this.entries.some((e) => e.id === r.item.id)) this.entries.push(clip ? { id: clip.id, clip } : { id: r.item.id, item: r.item });
 				this.picked.add(r.item.id);
-				this.draw();
+				keepFocus(this.contentEl, () => this.draw());
 			},
 		}).open();
 	}
@@ -661,6 +662,7 @@ class SaveForPicker extends FuzzySuggestModal<TFile> {
 		private current = "",
 	) {
 		super(plugin.app);
+		backOnClose(this);
 		this.recent = plugin.settings.writingRecent;
 		this.setPlaceholder("Save for which note?");
 		this.setInstructions(pickerKeys("save for it"));
@@ -772,10 +774,7 @@ function setOwnTags(plugin: ClipsPlugin, clips: Clip[], next: (own: string[]) =>
 
 /** A notice with Undo that puts the clips' own tags back. */
 function tagsUndoNotice(plugin: ClipsPlugin, before: Map<string, string[] | undefined>, text: string): void {
-	const n = new Notice(text + " ", 8000);
-	n.messageEl.createEl("a", { text: "Undo", href: "#" }).addEventListener("click", (e) => {
-		e.preventDefault();
-		n.hide();
+	plugin.undoIn(new Notice(text + " ", 8000), () => {
 		for (const [id, tags] of before) {
 			const st = { ...plugin.store.state(id) };
 			if (tags) st.tags = tags;
@@ -834,6 +833,7 @@ export class WritingModal extends FuzzySuggestModal<WritingNote<Clip>> {
 		private items: WritingNote<Clip>[],
 	) {
 		super(plugin.app);
+		backOnClose(this);
 		this.setPlaceholder("Find a note to write in");
 		this.setInstructions(pickerKeys("open and gather", [{ command: MOD_ENTER, purpose: "open" }]));
 		this.scope.register(["Mod"], "Enter", (e) => {

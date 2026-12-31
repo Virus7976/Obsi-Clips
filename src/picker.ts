@@ -4,8 +4,9 @@
 import { Menu, Modal, Platform, setIcon } from "obsidian";
 import type ClipsPlugin from "./main";
 import type { Clip, Place } from "./model";
-import { kindIcon } from "./ui";
+import { kindIcon, showMenu } from "./ui";
 import { sentences } from "./ways";
+import { backOnClose } from "./focus";
 
 export class PartPicker extends Modal {
 	private rows: HTMLElement[] = [];
@@ -23,6 +24,7 @@ export class PartPicker extends Modal {
 		private place: Place = clip.places[0],
 	) {
 		super(plugin.app);
+		backOnClose(this);
 	}
 
 	onOpen() {
@@ -98,7 +100,7 @@ export class PartPicker extends Modal {
 			hint("", "more ways…", (e) => {
 				const m = new Menu();
 				for (const w of more) m.addItem((it) => it.setTitle(w.name).onClick(() => this.put(w.id)));
-				m.showAtMouseEvent(e);
+				showMenu(m, e);
 			});
 		hint(Platform.isMacOS ? "cmd ↵" : "ctrl ↵", "to copy", () => this.copy());
 		if (!Platform.isMobile) hint("esc", "to dismiss");

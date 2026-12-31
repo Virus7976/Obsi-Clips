@@ -10,6 +10,7 @@ import { ENTITY_KINDS } from "./analysis";
 import { clip as cut, plural } from "./text";
 import { rowMenu } from "./rowMenu";
 import { jumpOpen, jumpRow, pickerKeys } from "./jump";
+import { backOnClose } from "./focus";
 
 export const KR_PROVIDER = "kr";
 export const KR_ENTITY = "kr-entity";
@@ -189,6 +190,7 @@ export class EverythingModal extends SuggestModal<AboutRow> {
 		private hub: EntityHub,
 	) {
 		super(plugin.app);
+		backOnClose(this);
 		this.modalEl.addClass("oc-suggest", "oc-find");
 		this.limit = 300;
 		const groups = everythingAbout(hub);
@@ -299,6 +301,7 @@ class HubPicker extends FuzzySuggestModal<EntityHub> {
 		private hubs: EntityHub[],
 	) {
 		super(plugin.app);
+		backOnClose(this);
 		this.setPlaceholder("Everything about a person, place or idea");
 		this.emptyStateText = "No person, place or idea by that name in what the apps analysed.";
 		this.setInstructions(pickerKeys("show everything"));
@@ -391,6 +394,7 @@ export class AskModal extends Modal {
 		private question = "",
 	) {
 		super(plugin.app);
+		backOnClose(this);
 		this.modalEl.addClass("oc-ask");
 	}
 

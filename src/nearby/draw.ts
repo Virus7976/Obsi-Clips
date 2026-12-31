@@ -5,6 +5,9 @@ import type { Block } from "./blocks";
 import type { NearbyEngine } from "./engine";
 import type { Hit } from "./index";
 import { KIND_NAME } from "./media";
+import { onMenu, showMenu } from "../ui";
+import { onKeys } from "../focus";
+import { stop } from "../nav";
 import { clip, counts, stem } from "./text";
 import type { RankedWord } from "./words";
 
@@ -47,7 +50,10 @@ function result(body: HTMLElement, engine: NearbyEngine, h: Hit, keys: Set<strin
 	const pieces = [h.block, ...h.more].filter((b): b is Block => !!b);
 	const group = body.createDiv({ cls: "search-result tree-item oc-near-note" + (isOpen ? "" : " is-collapsed") });
 	const title = group.createDiv({ cls: "search-result-file-title tree-item-self is-clickable", attr: { role: "button", tabindex: "0", "aria-expanded": String(isOpen), draggable: "true" } });
-	title.setAttrs({ "data-sidebar-jump-row": "", "data-sidebar-jump-label": name });
+	// Rows of the same kind as the clips above, so Sidebar Jump moves through all of them the same way.
+	// data-oc-key finds the row again when the side bar draws itself again.
+	title.setAttrs({ "data-sidebar-jump-label": name, "data-oc-key": "near:" + path });
+	stop(title, "group");
 	setIcon(title.createDiv({ cls: "tree-item-icon collapse-icon" + (isOpen ? "" : " is-collapsed") }), "right-triangle");
 	const inner = title.createDiv({ cls: "tree-item-inner" });
 	inner.createSpan({ text: name });
@@ -58,9 +64,9 @@ function result(body: HTMLElement, engine: NearbyEngine, h: Hit, keys: Set<strin
 
 	if (isOpen) {
 		const matches = group.createDiv({ cls: "search-result-file-matches" });
-		for (const b of pieces) {
-			const m = matches.createDiv({ cls: "search-result-file-match tappable", attr: { draggable: "true" } });
-			m.setAttr("data-sidebar-jump-row", "");
+		pieces.forEach((b, n) => {
+			// A piece is a row of its own: Enter opens it, Ctrl+Enter puts it in, and the Menu key has both.
+			const m = stop(matches.createDiv({ cls: "search-result-file-match tappable", attr: { draggable: "true", role: "button", tabindex: "0", "data-oc-key": `piece:${path}:${n}` } }), "item");
 			highlight(m, b, 220, keys);
 			const insert = m.createEl("button", { cls: "search-result-hover-button", text: "Insert" });
 			setTooltip(insert, "Insert as a quote");
@@ -69,10 +75,23 @@ function result(body: HTMLElement, engine: NearbyEngine, h: Hit, keys: Set<strin
 				engine.insertQuote(h, b);
 			});
 			m.addEventListener("click", () => void engine.openNote(h, b, true));
+			onKeys(m, (e) => {
+				if (e.altKey) return false;
+				if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) engine.insertQuote(h, b);
+				else if (e.key === "Enter" || e.key === " ") void engine.openNote(h, b, true);
+				else return false;
+				return true;
+			});
+			onMenu(m, (e) => {
+				const menu = new Menu();
+				menu.addItem((i) => i.setTitle("Insert quote").setIcon("text-quote").onClick(() => engine.insertQuote(h, b)));
+				menu.addItem((i) => i.setTitle("Open in new tab").setIcon("file-plus").onClick(() => void engine.openNote(h, b, true)));
+				showMenu(menu, e, { from: m });
+			});
 			m.addEventListener("dragstart", (e) => {
 				e.dataTransfer?.setData("text/plain", "\n" + engine.markdownFor(h, b, true, engine.editorView()?.file?.path ?? "") + "\n");
 			});
-		}
+		});
 		if (!pieces.length) matches.createDiv({ cls: "search-empty-state", text: "You named it. Nothing in it fits the paragraph." });
 	}
 
@@ -85,23 +104,23 @@ function result(body: HTMLElement, engine: NearbyEngine, h: Hit, keys: Set<strin
 		if (e.ctrlKey || e.metaKey) return void engine.openNote(h, h.block, true);
 		toggle();
 	});
-	title.addEventListener("keydown", (e) => {
-		if (e.key === "Enter" || e.key === " " || (e.key === "ArrowLeft" && isOpen) || (e.key === "ArrowRight" && !isOpen)) {
-			e.preventDefault();
-			toggle();
-		}
+	// Ctrl+Enter opens the note in a new tab, as Ctrl+click does. Enter or Space shows its pieces; h and l are in nav.ts.
+	onKeys(title, (e) => {
+		if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void engine.openNote(h, h.block, true);
+		else if (e.key === "Enter" || e.key === " ") toggle();
+		else return false;
+		return true;
 	});
 	title.addEventListener("auxclick", (e) => {
 		if (e.button === 1) void engine.openNote(h, h.block, true);
 	});
-	title.addEventListener("contextmenu", (e) => {
-		e.preventDefault();
+	onMenu(title, (e) => {
 		const menu = new Menu();
 		menu.addItem((i) => i.setTitle("Insert link").setIcon("link").onClick(() => engine.insertLink(h)));
 		if (h.block) menu.addItem((i) => i.setTitle("Insert quote").setIcon("text-quote").onClick(() => engine.insertQuote(h, h.block)));
 		menu.addSeparator();
 		menu.addItem((i) => i.setTitle("Open in new tab").setIcon("file-plus").onClick(() => void engine.openNote(h, h.block, true)));
-		menu.showAtMouseEvent(e);
+		showMenu(menu, e, { from: title });
 	});
 	title.addEventListener("mouseover", (e) => {
 		st.app.workspace.trigger("hover-link", { event: e, source: st.source, hoverParent: st.hoverParent, targetEl: title, linktext: path, state: h.block ? { scroll: h.block.line } : undefined });
@@ -130,9 +149,9 @@ function highlight(box: HTMLElement, b: Block, n: number, keys: Set<string>) {
 /** A word: one tree row, its meaning quiet after it. A check when it is in the paragraph. Click puts it in. */
 function word(box: HTMLElement, engine: NearbyEngine, r: RankedWord) {
 	const w = r.word;
-	const row = box.createDiv({ cls: "tree-item-self is-clickable oc-near-word", attr: { role: "button", tabindex: "0" } });
+	const row = stop(box.createDiv({ cls: "tree-item-self is-clickable oc-near-word", attr: { role: "button", tabindex: "0" } }), "item");
 	row.toggleClass("is-used", r.used);
-	row.setAttrs({ "data-sidebar-jump-row": "", "data-sidebar-jump-label": w.word });
+	row.setAttrs({ "data-sidebar-jump-label": w.word, "data-oc-key": "word:" + w.word });
 	const inner = row.createDiv({ cls: "tree-item-inner" });
 	inner.createSpan({ text: w.word });
 	if (w.meaning) inner.createSpan({ cls: "oc-near-why", text: w.meaning });
@@ -141,11 +160,10 @@ function word(box: HTMLElement, engine: NearbyEngine, r: RankedWord) {
 	if (r.used) setIcon(row.createDiv({ cls: "tree-item-flair-outer" }).createSpan({ cls: "tree-item-flair oc-near-used", attr: { "aria-label": "In this paragraph" } }), "check");
 	const put = () => engine.insertWord(w);
 	row.addEventListener("click", put);
-	row.addEventListener("keydown", (e) => {
-		if (e.key === "Enter" || e.key === " ") {
-			e.preventDefault();
-			put();
-		}
+	onKeys(row, (e) => {
+		if (e.key !== "Enter" && e.key !== " ") return false;
+		put();
+		return true;
 	});
 }
 

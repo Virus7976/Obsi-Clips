@@ -6,6 +6,7 @@ import type { AiTarget } from "./ai";
 import { findLocalModels, findNetworkModels, findPhoneBridge, PHONE_URL, sizeLabel, type FoundModel, type PhoneBridge } from "./local";
 import { ListPicker } from "./ui";
 import { PHONE_SECRET, PROVIDERS, SERVICES, type AiProvider } from "./settings";
+import { backOnClose } from "./focus";
 
 const SHOW = 6;
 /** The last computer address typed, so it is there next time. Not a secret: a home address only. */
@@ -69,6 +70,7 @@ export class AiSetupModal extends Modal {
 
 	constructor(private plugin: ClipsPlugin) {
 		super(plugin.app);
+		backOnClose(this);
 	}
 
 	onOpen() {
