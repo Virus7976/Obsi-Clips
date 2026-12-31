@@ -378,16 +378,24 @@ export class PanelView extends ItemView {
 			head.addClass("search-results-info");
 			head.createDiv({ cls: "search-results-result-count oc-search-count", text: plural(hits.length, "clip") });
 			this.wordIds = new Set(hits.map((h) => h.clip.id));
+			// What AI found comes first, at the top, where you look when it answers: you asked for it, and it read
+			// the clips close in meaning too. Before, it sat below the word matches and the list stayed at the
+			// bottom, where you clicked.
+			const m = query && this.meaning?.query === query ? this.meaning : null;
+			const found = m ? (m.clips ?? []).filter((c) => !this.wordIds.has(c.id)).slice(0, 40) : [];
+			if (m) {
+				const ai = this.plugin.ai;
+				if (!m.clips) body.createDiv({ cls: "oc-loading oc-pad oc-ai-start", text: "AI is looking…" });
+				else if (found.length) {
+					body.createDiv({ cls: "oc-divider oc-ai-start", text: "Found by AI" });
+					this.results(body, found.map((c) => ({ c })));
+					if (hits.length) body.createDiv({ cls: "oc-divider", text: "Matching words" });
+				} else body.createDiv({ cls: "oc-muted oc-pad oc-ai-start", text: ai.lastError ? "AI did not answer. " + ai.lastError : "AI found nothing more." });
+			}
 			this.browse(body, hits);
 			if (!query) {
 				if (!hits.length) this.empty("No clips match", "Try fewer filters.", "Clear filters", () => this.clearAll());
 				return;
-			}
-			// AI's finds come right after the word matches: AI read the clips close in meaning too, and judged them better.
-			const found = this.meaning?.query === query ? (this.meaning.clips ?? []).filter((c) => !this.wordIds.has(c.id)).slice(0, 40) : [];
-			if (found.length) {
-				body.createDiv({ cls: "oc-divider oc-ai-start", text: "Found by AI" });
-				this.results(body, found.map((c) => ({ c })));
 			}
 			// Meaning search on this device: clips close in meaning, right away, with no AI.
 			const meaning = this.plugin.meaning;
@@ -404,11 +412,8 @@ export class PanelView extends ItemView {
 				this.deeper(body, query, hits.length + near.length, found.length > 0);
 				return;
 			}
-			const m = this.meaning?.query === query ? this.meaning : null;
 			if (m) {
-				if (!m.clips) body.createDiv({ cls: "oc-loading oc-pad oc-ai-start", text: "AI is looking…" });
-				else if (!found.length)
-					body.createDiv({ cls: "oc-muted oc-pad oc-ai-start", text: this.plugin.ai.lastError ? "AI did not answer. " + this.plugin.ai.lastError : "Nothing close in meaning either. Try other words." });
+				// What AI said is at the top.
 			} else if (!hits.length) {
 				const ai = this.plugin.ai.usable();
 				const getting = meaning.waking;
@@ -802,12 +807,30 @@ export class PanelView extends ItemView {
 		return true;
 	}
 
-	/** Moves the list to where AI's part starts. */
-	private showAi() {
-		this.bodyEl.querySelector(".oc-ai-start")?.scrollIntoView({ block: "start" });
+	/**
+	 * Moves the list to where AI's part starts, at the top. When you are in the side bar (you clicked to ask), the
+	 * keyboard goes to the first clip AI found, so j/k and Sidebar Jump start there, not at the bottom.
+	 */
+	private showAi(fromHere = false) {
+		const start = this.bodyEl.querySelector<HTMLElement>(".oc-ai-start");
+		if (!start) return;
+		this.bodyEl.scrollTop = 0;
+		start.scrollIntoView({ block: "start" });
+		const doc = this.contentEl.doc;
+		// Not while you type in the search box, and never away from the note you write in.
+		const at = doc.activeElement;
+		if (!fromHere && (!this.contentEl.contains(at) || at === this.searchEl)) return;
+		const first = Array.from(this.bodyEl.querySelectorAll<HTMLElement>(".oc-card")).find((c) => start.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING);
+		if (!first || !start.hasClass("oc-divider")) return;
+		markCurrentCard(this.bodyEl, first.dataset.id ?? "");
+		first.focus({ preventScroll: true });
 	}
 
 	private async findByMeaning(query: string, jump = false) {
+		// Asked from the side bar (the telescope or the link under the results, not the search box): the keyboard
+		// goes to what AI found. The link is gone once the list redraws, so this is read now.
+		const at = this.contentEl.doc.activeElement;
+		const fromHere = this.contentEl.contains(at) && at !== this.searchEl;
 		this.meaning = { query, clips: null };
 		await this.draw();
 		if (jump) this.showAi();
@@ -815,7 +838,8 @@ export class PanelView extends ItemView {
 		if (this.meaning?.query !== query) return;
 		this.meaning = { query, clips: clips ?? [] };
 		await this.draw();
-		if (jump) this.showAi();
+		// Wherever you asked from (the telescope, or the link under the results), the answer is where you look.
+		this.showAi(fromHere);
 	}
 
 	/**
@@ -826,17 +850,8 @@ export class PanelView extends ItemView {
 		const m = this.meaning?.query === query ? this.meaning : null;
 		const ai = this.plugin.ai;
 		const none = shownCount === 0;
-		if (m && !m.clips) {
-			body.createDiv({ cls: "oc-loading oc-pad oc-ai-start", text: "AI is looking…" });
-			return;
-		}
-		if (m) {
-			// AI's finds are drawn already, right after the word matches.
-			if (drawn) return;
-			if (none) this.empty("No clips match", ai.lastError ? "AI did not answer. " + ai.lastError : "AI found nothing either. Try other words.", "", () => undefined);
-			else body.createDiv({ cls: "oc-muted oc-pad oc-ai-start", text: ai.lastError ? "AI did not answer. " + ai.lastError : "AI found nothing more." });
-			return;
-		}
+		// AI ran: what it found, or that it found nothing, is at the top already.
+		if (m || drawn) return;
 		if (!ai.usable()) {
 			if (none) this.empty("No clips match", "Nothing close in meaning either. Try other words.", "", () => undefined);
 			return;

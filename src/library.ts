@@ -399,6 +399,16 @@ export class LibraryView extends ItemView {
 		const groups = groupHits(strong, this.q.group, kindName);
 		// Cards are drawn a page at a time as you scroll, so a big library opens fast.
 		const queue: (() => void)[] = [];
+		// What AI found comes first, at the top, where you look when it answers.
+		const aiLooked = this.plugin.settings.ai.meaning && !this.plugin.meaning.usable("search");
+		const aiOn = !!words && this.plugin.ai.usable() && !aiLooked;
+		if (this.deep.length) {
+			queue.push(() => jumpGroup(list.createDiv({ cls: "oc-divider oc-ai-start", text: "Found by AI" })));
+			for (const h of this.deep) queue.push(() => this.card(list, h));
+			if (groups.length) queue.push(() => jumpGroup(list.createDiv({ cls: "oc-divider", text: "Matching words" })));
+		} else if (aiOn && this.meaningLooking === words) queue.push(() => list.createDiv({ cls: "oc-muted oc-pad oc-ai-start", text: "AI is looking…" }));
+		else if (aiOn && this.deepFor === words)
+			queue.push(() => list.createDiv({ cls: "oc-muted oc-pad oc-ai-start", text: this.plugin.ai.lastError ? "AI did not answer. " + this.plugin.ai.lastError : "AI found nothing more." }));
 		for (const g of groups) {
 			let body: HTMLElement = list;
 			if (g.label) {
@@ -422,10 +432,6 @@ export class LibraryView extends ItemView {
 			}
 			for (const h of g.hits) queue.push(() => this.card(body, h));
 		}
-		if (this.deep.length) {
-			queue.push(() => jumpGroup(list.createDiv({ cls: "oc-divider oc-ai-start", text: "Found by AI" })));
-			for (const h of this.deep) queue.push(() => this.card(list, h));
-		}
 		if (extra.length) {
 			queue.push(() => jumpGroup(list.createDiv({ cls: "oc-divider", text: "Close in meaning" })));
 			for (const h of extra) queue.push(() => this.card(list, h));
@@ -435,13 +441,8 @@ export class LibraryView extends ItemView {
 			for (const h of loose) queue.push(() => this.card(list, h));
 		}
 		// Under the results: AI can look deeper, when it is set up and has not looked already.
-		const aiLooked = this.plugin.settings.ai.meaning && !this.plugin.meaning.usable("search");
-		if (words && this.plugin.ai.usable() && !aiLooked) {
-			if (this.meaningLooking === words) queue.push(() => list.createDiv({ cls: "oc-muted oc-pad oc-ai-start", text: "AI is looking…" }));
-			else if (this.deepFor !== words)
-				queue.push(() => list.createEl("button", { cls: "oc-link-btn oc-deeper", text: "Search deeper with AI", attr: { type: "button" } }).addEventListener("click", () => void this.findByMeaning(words)));
-			else if (!this.deep.length) queue.push(() => list.createDiv({ cls: "oc-muted oc-pad oc-ai-start", text: this.plugin.ai.lastError ? "AI did not answer. " + this.plugin.ai.lastError : "AI found nothing more." }));
-		}
+		if (aiOn && this.deepFor !== words)
+			queue.push(() => list.createEl("button", { cls: "oc-link-btn oc-deeper", text: "Search deeper with AI", attr: { type: "button" } }).addEventListener("click", () => void this.findByMeaning(words)));
 		const more = (n = PAGE) => {
 			const until = Math.min(queue.length, this.shown + n);
 			for (; this.shown < until; this.shown++) queue[this.shown]();
@@ -504,17 +505,30 @@ export class LibraryView extends ItemView {
 	}
 
 	/** Draws the whole list, then moves it to where AI's part starts. */
-	private showAi() {
+	private showAi(fromHere = false) {
 		// Draws only as far as AI's part, never the whole library at once.
 		for (let n = 0; n < 60 && !this.listEl.querySelector(".oc-ai-start"); n++) {
 			const before = this.shown;
 			this.more?.(PAGE);
 			if (this.shown === before) break;
 		}
-		this.listEl.querySelector(".oc-ai-start")?.scrollIntoView({ block: "start" });
+		const start = this.listEl.querySelector<HTMLElement>(".oc-ai-start");
+		if (!start) return;
+		start.scrollIntoView({ block: "start" });
+		// You clicked to ask, so the keyboard goes to the first clip AI found: j/k and Sidebar Jump start there.
+		const at = this.containerEl.doc.activeElement;
+		if (!this.deep.length || (!fromHere && (!this.containerEl.contains(at) || at === this.searchEl))) return;
+		const first = Array.from(this.listEl.querySelectorAll<HTMLElement>(".oc-card")).find((c) => start.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING);
+		if (!first) return;
+		markCurrentCard(this.listEl, first.dataset.id ?? "");
+		first.focus({ preventScroll: true });
 	}
 
 	private async findByMeaning(words: string, jump = false) {
+		// Asked from the library itself (not its search box): the keyboard goes to what AI found. Read now, as the
+		// button you clicked is gone once the list redraws.
+		const at = this.containerEl.doc.activeElement;
+		const fromHere = this.containerEl.contains(at) && at !== this.searchEl;
 		this.meaningLooking = words;
 		this.deepFor = words;
 		this.draw();
@@ -526,7 +540,8 @@ export class LibraryView extends ItemView {
 			this.meaningFor = words;
 			if (!this.closed) {
 				this.draw();
-				if (jump && this.deepFor === words) this.showAi();
+				// Wherever you asked from, the answer is where you look.
+				if (this.deepFor === words) this.showAi(fromHere);
 			}
 		}
 	}

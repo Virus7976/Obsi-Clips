@@ -1,5 +1,12 @@
 # What's new
 
+## 1.4.1 (30 Dec 2026)
+
+- When you search deeper with AI, what it found is at the top of the list, under "Found by AI". The list goes there, so you no longer hunt for it at the bottom.
+- The keyboard goes to the first clip AI found, so j and k (and Sidebar Jump) start there.
+- Your word matches follow under "Matching words".
+- The same in the library.
+
 ## 1.4.0 (24 Dec 2026)
 
 - Sidebar Jump drives the library: j and k stop on each clip, Enter puts it in your note, h and l fold a group, and it starts on the clip you were on.
