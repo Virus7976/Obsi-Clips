@@ -1,3 +1,4 @@
+import { DEFAULTS as NEARBY_DEFAULTS, type NearbySettings } from "./nearby/settings";
 import { EMPTY_QUERY, type ClipState, type Query } from "./model";
 import { DEFAULT_LINK_TEXT, PRESET_WAYS, waysFrom, waysFromOld, type Way } from "./ways";
 import { answersFrom, type SavedAnswer } from "./ask";
@@ -93,6 +94,12 @@ export interface Settings {
 	panelUsed: "folded" | "open" | "hidden";
 	/** Clips for Excalidraw drawings too. */
 	panelDrawings: boolean;
+	/** The side bar follows the paragraph at the cursor, with your notes and words that fit it (was the Nearby plugin). */
+	panelFollow: boolean;
+	/** What the paragraph view reads: your notes, words, how close in meaning. */
+	nearby: NearbySettings;
+	/** Nearby's own settings were brought over once. */
+	nearbyImported: boolean;
 	/** How cards look in the library. */
 	libraryLook: LibraryLook;
 	/** Hide the " ^clip-abc" id an embed adds, except on the line with the cursor. */
@@ -142,6 +149,9 @@ export const DEFAULT_SETTINGS: Settings = {
 	panelUpdate: "pause",
 	panelUsed: "folded",
 	panelDrawings: false,
+	panelFollow: false,
+	nearby: { ...NEARBY_DEFAULTS, wait: 2, skip: [], kinds: [] },
+	nearbyImported: false,
 	libraryLook: "full",
 	hideIds: true,
 	panelOnStart: false,

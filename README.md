@@ -92,6 +92,8 @@ Pick the look in **Settings → Clips → Side bar → Look**: **Calm** (two lin
 - **Filter**, **Sort** and **Group** at the top have the same choices as the library. With a filter on, the clips that fit your note come first.
 - When the note's name or a link in it names a book or film, a pill like "Breach · 23" shows. Click it to see only those clips.
 
+**Follow the paragraph** (the radar button at the top): the side bar shows the clips that fit the paragraph at your cursor, not the whole note. Under them are **Your notes** and **Words** that fit the same paragraph. Open a note to see its pieces, the shared words lit; **Insert** puts one in as a quote. This was the Nearby plugin; it is part of Clips now.
+
 When the open note is a clip note (a book, video or article), the side bar shows the clips in that note instead.
 
 ![The side bar on a phone](docs/media/phone-panel.png)

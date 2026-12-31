@@ -12,6 +12,7 @@ import { plural } from "./text";
 import { gather, waitingHere } from "./tools";
 import { holdFocus, ListPlace, listKeys, searchKeys, viewScope } from "./vim";
 import { markCurrentCard } from "./jump";
+import { drawNear } from "./nearby/draw";
 
 export const PANEL_VIEW = "clips-panel";
 
@@ -71,6 +72,9 @@ export class PanelView extends ItemView {
 	/** How many clips this draw has, folded and not drawn ones too. */
 	private total = 0;
 	private filterBtn!: HTMLElement;
+	private followBtn!: HTMLElement;
+	/** Notes opened to their pieces in the paragraph part. */
+	private nearOpen = new Set<string>();
 	private sortBtn!: HTMLElement;
 	private groupBtn!: HTMLElement;
 	private chipsEl!: HTMLElement;
@@ -119,6 +123,8 @@ export class PanelView extends ItemView {
 		this.sortBtn = this.navButton(bar, "arrow-up-down", "Sort", (e) => sortMenu(this.q, e, () => this.changed(), true));
 		this.groupBtn = this.navButton(bar, "stretch-horizontal", "Group", (e) => groupMenu(this.q, e, () => this.changed(), (fold) => this.foldAll(fold)));
 		this.navButton(bar, "layout-list", "Card look", (e) => this.lookMenu(e));
+		// Lit while the side bar follows the paragraph at the cursor, with your notes and words that fit it.
+		this.followBtn = this.navButton(bar, "radar", "Follow the paragraph", () => this.setFollow(!this.plugin.settings.panelFollow));
 		// Obsidian's own search box, under the buttons, as in the Search pane.
 		const search = root.createDiv({ cls: "oc-panel-search" }).createDiv({ cls: "search-input-container" });
 		this.searchEl = search.createEl("input", { attr: { type: "search", placeholder: "Search clips, #tag, is:unused", "aria-label": "Search clips", enterkeyhint: "search", spellcheck: "false" } });
@@ -157,12 +163,29 @@ export class PanelView extends ItemView {
 		}));
 		this.registerEvent(this.app.workspace.on("editor-change", (_e, info) => {
 			if (!info.file || info.file !== this.file) return;
+			// Following the paragraph, the paragraph's own reader redraws (see setFollow).
+			if (this.plugin.settings.panelFollow) return;
 			const when = this.plugin.settings.panelUpdate;
 			if (when !== "switch") this.soon(when === "live" ? 1500 : 8000);
 		}));
 		this.registerEvent(this.plugin.store.on("change", () => this.soon(200)));
 		this.registerEvent(this.plugin.store.on("state", () => this.soon(200)));
 		this.follow(this.plugin.target.file());
+		this.plugin.nearby.onChange = () => {
+			if (this.plugin.settings.panelFollow && !this.browsing()) this.soon(60);
+		};
+		if (this.plugin.settings.panelFollow) this.plugin.nearby.start();
+	}
+
+	/** Follow the paragraph at the cursor, or the whole note. The vault is read the first time. */
+	setFollow(on: boolean) {
+		this.plugin.settings.panelFollow = on;
+		this.plugin.saveSoon();
+		if (on) {
+			this.plugin.nearby.start();
+			this.plugin.nearby.refresh(true);
+		}
+		void this.draw();
 	}
 
 	/** The filters, sort and groups of the side bar. The search words are in its text, and are not kept. */
@@ -317,7 +340,7 @@ export class PanelView extends ItemView {
 		this.q.text = this.searchEl.value.trim();
 		if (!this.drawing) this.top = this.place.get();
 		// The same list again keeps its place. A new search, filter or note starts at the top.
-		const key = JSON.stringify(this.q) + (this.browsing() ? "" : (this.file?.path ?? ""));
+		const key = JSON.stringify(this.q) + (this.browsing() ? "" : (this.file?.path ?? "") + (this.plugin.settings.panelFollow ? (this.plugin.nearby.context?.text ?? "") : ""));
 		if (key !== this.pageFor) {
 			this.pageFor = key;
 			this.page = PAGE;
@@ -336,6 +359,8 @@ export class PanelView extends ItemView {
 		this.filterBtn.toggleClass("is-active", filterCount(this.q) > 0);
 		this.sortBtn.toggleClass("is-active", this.sort !== "fit" && this.sort !== "relevance");
 		this.groupBtn.toggleClass("is-active", this.q.group !== "source");
+		this.followBtn.toggleClass("is-active", this.plugin.settings.panelFollow);
+		this.followBtn.setAttr("aria-label", this.plugin.settings.panelFollow ? "Following the paragraph. Click to show clips for the whole note." : "Follow the paragraph");
 		// The AI button shows only with AI set up, and is lit while AI's part is shown for this search.
 		this.deeperBtn.toggleClass("is-hidden", !this.plugin.ai.usable());
 		this.deeperBtn.toggleClass("is-active", !!this.meaning && this.meaning.query === this.words());
@@ -474,8 +499,11 @@ export class PanelView extends ItemView {
 			return;
 		}
 
-		// Any other note: the clips that fit it.
-		const text = await this.noteText();
+		// Any other note: the clips that fit it, or, following the paragraph, the clips that fit the paragraph at the
+		// cursor with your notes and words for it after them.
+		const near = this.plugin.nearby;
+		const para = this.plugin.settings.panelFollow && near.context?.path === f.path ? near.query() : "";
+		const text = para || (await this.noteText());
 		if (gen !== this.drawGen) return;
 		if (this.file !== f) return;
 		const usedHere = store.clips.filter((c) => c.uses.some((u) => u.path === f.path));
@@ -491,8 +519,8 @@ export class PanelView extends ItemView {
 		const max = Math.min(order.length, this.plugin.settings.panelCount);
 		order = order.slice(0, Math.min(this.shown || this.step, max));
 
-		head.createDiv({ cls: "oc-panel-title", text: "For this note" });
-		head.createDiv({ cls: "oc-panel-sub", text: f.basename });
+		head.createDiv({ cls: "oc-panel-title", text: para ? "For this paragraph" : "For this note" });
+		head.createDiv({ cls: "oc-panel-sub", text: para ? (near.results?.label ?? para.replace(/\s+/g, " ").slice(0, 60)) : f.basename });
 
 		// The clips you already put in this note: one group at the top, folded or open as set in Settings.
 		if (usedHere.length && this.plugin.settings.panelUsed !== "hidden") this.results(body, usedHere.map((c) => ({ c })), { keyOf: () => USED });
@@ -537,8 +565,11 @@ export class PanelView extends ItemView {
 			});
 		}
 
-		// Quietly reorder by meaning when AI is set up: once per note, after the text settles.
-		if (!byMeaning && this.plugin.ai.usable() && this.plugin.settings.ai.meaning && this.plugin.settings.ai.order && !this.picks && this.picksTried !== f.path && ranked.length >= 3 && text.split(/\s+/).length >= 25) {
+		if (this.plugin.settings.panelFollow) drawNear(body, near, { opened: this.nearOpen, redraw: () => void this.draw(), app: this.app, hoverParent: this, source: PANEL_VIEW });
+
+		// Quietly reorder by meaning when AI is set up: once per note, after the text settles. Not for a paragraph.
+		if (!para &&
+			!byMeaning && this.plugin.ai.usable() && this.plugin.settings.ai.meaning && this.plugin.settings.ai.order && !this.picks && this.picksTried !== f.path && ranked.length >= 3 && text.split(/\s+/).length >= 25) {
 			const forPath = f.path;
 			this.picksTried = forPath;
 			const cands = ranked.slice(0, 16).map((r) => ({ id: r.id, text: store.byId.get(r.id)?.text ?? "" }));

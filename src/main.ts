@@ -1,3 +1,6 @@
+import { cleanSettings as cleanNearby } from "./nearby/settings";
+import { EditorView, type ViewUpdate } from "@codemirror/view";
+import { NearbyEngine } from "./nearby/engine";
 import { ItemView, MarkdownRenderer, MarkdownView, Menu, Notice, Platform, Plugin, TFile, TFolder, type Editor, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import CHANGELOG from "../CHANGELOG.md";
 import { Ai } from "./ai";
@@ -33,6 +36,8 @@ export default class ClipsPlugin extends Plugin {
 	store!: ClipStore;
 	ai!: Ai;
 	meaning!: MeaningIndex;
+	/** Follow the paragraph (was the Nearby plugin): reads nothing until the side bar first follows one. */
+	nearby!: NearbyEngine;
 	analysis!: AnalysisIndex;
 	/** What the Obsi apps learned about each item: Obsi/<App>/Knowledge/*.json. */
 	knowledge!: KnowledgeStore;
@@ -52,6 +57,7 @@ export default class ClipsPlugin extends Plugin {
 	async onload() {
 		this.data = mergeData(await this.loadSafely());
 		this.settings = this.data.settings;
+		void this.bringNearby();
 		this.target = new Target(this.app);
 		this.ai = new Ai(this.app, () => this.data, () => this.saveSoon());
 		const dir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/clips`;
@@ -82,6 +88,15 @@ export default class ClipsPlugin extends Plugin {
 		};
 		this.store = new ClipStore({ app: this.app, data: this.data, saveSoon: () => this.saveSoon(), dir, onMerged: (clips) => this.analysis.join(clips) });
 		this.meaning = new MeaningIndex(this.app, dir, () => this.settings.index, () => this.store.clips);
+		this.nearby = new NearbyEngine(this);
+		// The paragraph you write: read again when you stop typing, or soon after the cursor moves to another one.
+		this.registerEditorExtension(
+			EditorView.updateListener.of((u: ViewUpdate) => {
+				if (!this.settings.panelFollow) return;
+				if (u.docChanged) this.nearby.edited(true);
+				else if (u.selectionSet || u.focusChanged) this.nearby.edited(false);
+			}),
+		);
 		queryCtx.today = () => new Set(this.todayClips().map((c) => c.id));
 		this.colours = new ColourKeys(this);
 		queryCtx.colourOf = (w) => colourFor(this, w);
@@ -174,11 +189,30 @@ export default class ClipsPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => void this.start());
 	}
 
+	/**
+	 * Once: the Nearby plugin's settings come over, and someone who used Nearby gets the side bar following the
+	 * paragraph, so nothing is lost when Nearby goes.
+	 */
+	private async bringNearby() {
+		if (this.settings.nearbyImported) return;
+		this.settings.nearbyImported = true;
+		try {
+			const file = `${this.app.vault.configDir}/plugins/nearby/data.json`;
+			if (await this.app.vault.adapter.exists(file)) this.settings.nearby = cleanNearby(JSON.parse(await this.app.vault.adapter.read(file)));
+			const enabled = (this.app as unknown as { plugins?: { enabledPlugins?: Set<string> } }).plugins?.enabledPlugins;
+			if (enabled?.has("nearby")) this.settings.panelFollow = true;
+		} catch {
+			// Nearby's settings could not be read: the defaults stay.
+		}
+		this.saveSoon();
+	}
+
 	onunload() {
 		this.unloaded = true;
 		this.store.stop();
 		this.colours.stop();
 		this.meaning.stop();
+		this.nearby.stop();
 		this.analysis.stop();
 		this.knowledge.stop();
 		window.clearTimeout(this.saveTimer);
@@ -293,6 +327,9 @@ export default class ClipsPlugin extends Plugin {
 
 	/** Called after a setting changes in Settings. */
 	settingChanged(key: string) {
+		if (key === "panelFollow") for (const v of this.app.workspace.getLeavesOfType(PANEL_VIEW).map((l) => l.view)) if (v instanceof PanelView) v.setFollow(this.settings.panelFollow);
+		if (["nearby.words", "nearby.wordTag", "nearby.obsiWords", "nearby.knownWords"].includes(key) && this.nearby.progress.ready) void this.nearby.loadWords().then(() => this.nearby.refresh(true));
+		if (["nearby.near", "nearby.notes"].includes(key)) this.nearby.refresh(true);
 		if (["marks", "plainQuotes", "minWords", "countQuotes", "scope", "ignoreFolders"].includes(key)) void this.store.rebuild();
 		if (key === "scope" && this.store.needsFolders) this.openSetup();
 		if (key === "badges" || key === "hideIds") redrawBadges(this);

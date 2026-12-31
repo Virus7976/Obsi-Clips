@@ -1216,3 +1216,9 @@ button.oc-analysis-btn { display: inline-flex; align-items: center; gap: 4px; pa
 .oc-ask-keys { margin-top: var(--size-4-3); }
 .is-mobile .oc-ask-keys { display: none; }
 .is-mobile .oc-ask-row button, .is-mobile .oc-ask-input, .is-mobile .oc-ask-source button { min-height: 40px; }
+
+/* Follow the paragraph (was the Nearby plugin): your notes and words under the clips. */
+.oc-near-why { color: var(--text-faint); font-size: var(--font-ui-smaller); margin-inline-start: var(--size-4-2); }
+.oc-near-word.is-used .tree-item-inner > span:first-child { color: var(--text-faint); }
+.oc-near-used { color: var(--color-green); display: inline-flex; }
+.oc-near-used svg { width: var(--icon-xs); height: var(--icon-xs); }

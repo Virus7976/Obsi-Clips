@@ -1,5 +1,15 @@
 # What's new
 
+## 1.5.0 (31 Dec 2026)
+
+**Nearby is part of Clips now.**
+
+- **Follow the paragraph**: a new radar button at the top of the side bar. When it is on, the side bar shows the clips that fit the paragraph at your cursor, not the whole note. Move to another paragraph and the list follows.
+- Under the clips: **Your notes** that fit the same paragraph, and your **Words**. Open a note to see its pieces with the shared words lit. **Insert** puts a piece in as a quote. Click a word to put it in.
+- It uses the meaning model Clips already has. Nothing more is downloaded, and your vault is read only once you turn it on.
+- If you used Nearby, its settings come over and the side bar starts following the paragraph. You can turn Nearby off.
+- Settings: Side bar, Follow the paragraph.
+
 ## 1.4.1 (30 Dec 2026)
 
 - When you search deeper with AI, what it found is at the top of the list, under "Found by AI". The list goes there, so you no longer hunt for it at the bottom.
