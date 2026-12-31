@@ -56,7 +56,7 @@ All buttons on a phone are big enough to tap. Card buttons are always visible, n
 
 ## Commands
 
-None has a key at first. Set keys in **Settings → Hotkeys**: search for "Clips". The ones about "the clip at the cursor" show only when the cursor is on a clip: in its own note, or on a clip you put in your note (a quote, an embed or a link to it).
+None has a key at first. Set keys in **Settings → Hotkeys**: search for "Clips". The list is short on purpose: the ways in, and what you repeat.
 
 | Command | What it does |
 |---|---|
@@ -67,16 +67,15 @@ None has a key at first. Set keys in **Settings → Hotkeys**: search for "Clips
 | **Search deeper with AI** | With AI set up, AI looks deeper for what is in the search box of the library or side bar, and the list moves to what it finds. It has no key of its own: give it one here. |
 | **Save copied text as a clip** | Saves the text you copied as a clip in `Obsi/Clips/Inbox.md`. When the copied text ends with a web address, as a copy from a browser often does, the clip links to it. Text that is a clip already is not saved twice. |
 | **Gather highlights for this note** | Lists the clips saved for this note first (from For in the Obsi apps, or **Save for a note…** here), then the clips that fit the note you write, ticked, grouped by source, person or idea, tag or colour. Reel quotes and Spaced Writing topics that fit the note are there too, and **Find more…** adds anything you saved. **Put in** makes an outline at the cursor: a heading for each group and each clip cited the default way, so you can write around them. |
-| **Show notes with highlights saved for them** | Every note with highlights saved for it and not put in yet, the latest first. Enter opens the note with Gather. A highlight is saved for a note with a `#for/Note-name` tag, which the Obsi apps write and a clip's menu adds. |
 | **Go to a person, place or idea** | Search the people, places, works and ideas from the Obsi apps' analyses. Enter opens the note, and the side bar lists their clips. Ctrl+Enter shows their clips in the library. |
-| **Open the original of the clip at the cursor** | The video at the second, the web page at the words, the book at its page. |
-| **Open the clip at the cursor where it was clipped** | From a quote or link in your note to the clip in its own note. |
-| **Show where the clip at the cursor is used** | Every note that quotes, embeds or links to it. |
-| **Change the colour of the clip at the cursor** | Pick a colour by its name or your word for it. Undo is in the notice. |
-| **Name highlight colours** | Give a colour your own word, like Idea for Yellow. |
-| **Make this Web Clipper note a clip** | Puts a Web Clipper note in the Obsi apps' shape. See [Clip from the web](#clip-from-the-web). |
 
-Everything else is in the library's **⋯** menu, the right-click menu in a note, and Settings.
+Everything else is in the library's **⋯** menu, the right-click menu in a note (the Menu key opens it), and Settings, so the keyboard reaches it with no command:
+
+- **A clip at the cursor** (open the original, open where it was clipped, show its uses, change its colour, save it for a note): the right-click menu in the note.
+- **Notes with highlights saved for them**: the library's **⋯** menu.
+- **Name highlight colours**: **Settings → Highlight colours**.
+- **Make this Web Clipper note a clip**: the note's right-click menu in the file list.
+- **Undo**: the link in the notice. Sidebar Jump walks to it.
 
 ## What it does
 
@@ -251,7 +250,7 @@ Clips reads what ObsiTube, ObsiRead and ObsiLearn write, and shows it where it h
 
 **Opening the original on a computer.** An ObsiTube link opens nothing on a computer, so a YouTube clip opens on YouTube at the same second. A film clip opens the film on IMDb. An ObsiRead clip opens the page it came from. On a phone, the app's own link opens the app, as before.
 
-**Highlight colours.** Name a colour in an Obsi app's colour guide (Idea for Yellow), and the app writes `Highlight colours.md` into its folder. Clips reads it: the word shows beside the clip's colour dot, in Filter and in Group by colour, and `color:idea` finds them. Name colours here too, in **Settings → Highlight colours** or with **Name highlight colours**. A word here wins over the apps'. `color:` also takes a colour's name (`color:red`) or its job in the colour guide (`color:peril`).
+**Highlight colours.** Name a colour in an Obsi app's colour guide (Idea for Yellow), and the app writes `Highlight colours.md` into its folder. Clips reads it: the word shows beside the clip's colour dot, in Filter and in Group by colour, and `color:idea` finds them. Name colours here too, in **Settings → Highlight colours**. A word here wins over the apps'. `color:` also takes a colour's name (`color:red`) or its job in the colour guide (`color:peril`).
 
 **Films and shows.** A film clip shows its year, and a show its season and episode, from the film's note.
 
@@ -323,7 +322,7 @@ Clips reads what Obsidian's free **Web Clipper** browser extension saves, and tr
 - The heading a highlight is under is its place, like a book's chapter.
 - Web Clipper's own `{{highlights}}` list (`- the words` under Highlights) reads as web clips, not as a book.
 
-Nothing is written into these notes until you ask. **Make this Web Clipper note a clip** (also in the note's right-click menu) puts it in the Obsi apps' shape: each highlight goes under `## Highlights` as `> ==🟡the words== [↗](link to the words)`, and the marks in the page's text go back to plain words, so a highlight is never in the note twice. Its words do not change, so its stars, tags and uses stay. Undo is in the notice.
+Nothing is written into these notes until you ask. **Make this a clip** in the note's right-click menu puts it in the Obsi apps' shape: each highlight goes under `## Highlights` as `> ==🟡the words== [↗](link to the words)`, and the marks in the page's text go back to plain words, so a highlight is never in the note twice. Its words do not change, so its stars, tags and uses stay. Undo is in the notice.
 
 **New clips, in the Obsi shape from the start.** Use the template:
 

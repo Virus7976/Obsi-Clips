@@ -24,7 +24,7 @@ import { MeaningIndex } from "./meaning";
 import { hashId, keywords, normalize, plural } from "./text";
 import { linkToOpen, originalToOpen } from "./links";
 import { addKeepItems, NotePicker, UsesModal } from "./ui";
-import { clipAtCursor, colourFor, ColourKeys, gather, goToEntity, isWebNote, makeClipNote, nameColours, openWriting, recolour, saveFor, waitingHere, watchWritingNotes } from "./tools";
+import { clipAtCursor, colourFor, ColourKeys, gather, goToEntity, isWebNote, makeClipNote, waitingHere, watchWritingNotes } from "./tools";
 import { colourLabel } from "./colours";
 import { openFind } from "./findModal";
 import { KnowledgeStore } from "./knowledgeStore";
@@ -403,8 +403,9 @@ export default class ClipsPlugin extends Plugin {
 	// Commands and menus
 	// -----------------------------------------------------------------------
 
-	// Each command is complete on its own. What acts on one clip also sits in its menu and the editor's
-	// right-click menu, and every command can have a key in Settings > Hotkeys.
+	// A short palette: the ways in, and what you repeat. What acts on one clip is in its menu and the editor's
+	// right-click menu (the Menu key opens it), and Sidebar Jump walks to every button. Any can have a key in
+	// Settings > Hotkeys.
 	private addCommands() {
 		this.addCommand({ id: "put-clip", name: "Insert a clip", callback: () => this.openPicker() });
 		this.addCommand({ id: "find-and-cite", name: "Find and cite", icon: "text-search", callback: () => this.openFind() });
@@ -414,17 +415,6 @@ export default class ClipsPlugin extends Plugin {
 		this.addCommand({ id: "search-deeper", name: "Search deeper with AI", checkCallback: (checking) => this.searchDeeper(checking) });
 		this.addCommand({ id: "save-copied", name: "Save copied text as a clip", callback: () => void this.saveCopied() });
 		this.addCommand({ id: "gather", name: "Gather highlights for this note", callback: () => void gather(this) });
-		this.addCommand({ id: "writing", name: "Show notes with highlights saved for them", callback: () => openWriting(this) });
-		this.addCommand({
-			id: "save-for-here",
-			name: "Save the clip at the cursor for a note",
-			checkCallback: (checking) => {
-				const at = clipAtCursor(this);
-				if (!at) return false;
-				if (!checking) saveFor(this, [at.clip]);
-				return true;
-			},
-		});
 		this.addCommand({ id: "go-to-person", name: "Go to a person, place or idea", callback: () => goToEntity(this) });
 		this.addCommand({ id: "everything-about", name: "Show everything about a person, place or idea", callback: () => {
 			const view = this.app.workspace.getActiveViewOfType(MarkdownView);
@@ -442,69 +432,6 @@ export default class ClipsPlugin extends Plugin {
 					if (view) this.target.track(view.leaf);
 					new AskModal(this, view?.getMode() === "source" ? view.editor.getSelection().trim().slice(0, 300) : "").open();
 				}
-				return true;
-			},
-		});
-		this.addCommand({
-			id: "open-original-here",
-			name: "Open the original of the clip at the cursor",
-			checkCallback: (checking) => {
-				const at = clipAtCursor(this);
-				if (!at || !this.originalFor(at.clip, at.place)) return false;
-				if (!checking) this.openOriginal(at.clip, at.place);
-				return true;
-			},
-		});
-		this.addCommand({
-			id: "open-clip-here",
-			name: "Open the clip at the cursor where it was clipped",
-			checkCallback: (checking) => {
-				const at = clipAtCursor(this);
-				if (!at || at.place.path === this.app.workspace.getActiveFile()?.path) return false;
-				if (!checking) void this.openPlace(at.clip, at.place);
-				return true;
-			},
-		});
-		this.addCommand({
-			id: "uses-here",
-			name: "Show where the clip at the cursor is used",
-			checkCallback: (checking) => {
-				const at = clipAtCursor(this);
-				if (!at?.clip.uses.length) return false;
-				if (!checking) new UsesModal(this, at.clip).open();
-				return true;
-			},
-		});
-		this.addCommand({
-			id: "colour-here",
-			name: "Change the colour of the clip at the cursor",
-			checkCallback: (checking) => {
-				const at = clipAtCursor(this);
-				if (!at || at.place.path !== this.app.workspace.getActiveFile()?.path) return false;
-				if (!checking) recolour(this, at.clip, at.place);
-				return true;
-			},
-		});
-		this.addCommand({ id: "name-colours", name: "Name highlight colours", callback: () => nameColours(this) });
-		// The Undo in the last notice (star, archive, colour, tags), for ten minutes after.
-		this.addCommand({
-			id: "undo-last",
-			name: "Undo the last change",
-			icon: "undo-2",
-			checkCallback: (checking) => {
-				const u = this.undoLast;
-				if (!u || Date.now() - u.at > 10 * 60000) return false;
-				if (!checking) u.run();
-				return true;
-			},
-		});
-		this.addCommand({
-			id: "make-clip-note",
-			name: "Make this Web Clipper note a clip",
-			checkCallback: (checking) => {
-				const f = this.app.workspace.getActiveFile();
-				if (!f || f.extension !== "md" || !isWebNote(this, f)) return false;
-				if (!checking) void makeClipNote(this, f);
 				return true;
 			},
 		});
@@ -1015,21 +942,13 @@ export default class ClipsPlugin extends Plugin {
 		return changed.length;
 	}
 
-	/** The Undo of the last notice that had one, for the command: the keyboard needs no trip to the notice. */
-	private undoLast: { run: () => void; at: number } | null = null;
-
-	/** Puts Undo in a notice, and makes it what the command "Undo the last change" runs. */
+	/** Puts Undo in a notice: a link, so Sidebar Jump and Tab reach it as well as the mouse. */
 	undoIn(n: Notice, run: () => void): void {
-		const go = () => {
-			if (this.undoLast?.run === go) this.undoLast = null;
-			n.hide();
-			run();
-		};
 		n.messageEl.createEl("a", { text: "Undo", href: "#" }).addEventListener("click", (e) => {
 			e.preventDefault();
-			go();
+			n.hide();
+			run();
 		});
-		this.undoLast = { run: go, at: Date.now() };
 	}
 
 	/** Opens the clip's note at the clip. */

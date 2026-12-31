@@ -9,6 +9,7 @@ import { GET_MB } from "./meaning";
 import { holdFocus, KeysModal, ListPlace, searchKeys } from "./vim";
 import { Nav, stop } from "./nav";
 import { jumpGroup, markCurrentCard } from "./jump";
+import { openWriting } from "./tools";
 
 export const LIBRARY_VIEW = "clips-library";
 const PAGE = 60;
@@ -599,6 +600,7 @@ export class LibraryView extends ItemView {
 		m.addItem((i) => i.setTitle("Tidy clips").setIcon("wand").onClick(() => this.plugin.openTidy()));
 		m.addItem((i) => i.setTitle("Clips for today").setIcon("sunrise").onClick(() => this.setQuery({ text: "is:today" })));
 		m.addItem((i) => i.setTitle("Save copied text as a clip").setIcon("clipboard-paste").onClick(() => void this.plugin.saveCopied()));
+		m.addItem((i) => i.setTitle("Notes with highlights saved for them").setIcon("pen-line").onClick(() => openWriting(this.plugin)));
 		m.addSeparator();
 		m.addItem((i) => i.setTitle("Count uses again").setIcon("refresh-cw").onClick(() => void this.plugin.store.rebuild(true)));
 		m.addItem((i) => i.setTitle("Settings").setIcon("settings").onClick(() => this.plugin.openSettings()));

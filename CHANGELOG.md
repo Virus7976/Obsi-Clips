@@ -1,5 +1,17 @@
 # What's new
 
+## 1.7.0 (31 Dec 2026)
+
+**A shorter command list.** 10 commands instead of 21: the ways in, and what you repeat.
+
+Removed from the command palette, and how to reach each now (a hotkey you set on one of these stops working):
+
+- Open the original, Open where it was clipped, Show where it is used, Change the colour, Save for a note (of the clip at the cursor): the right-click menu in the note. The Menu key opens it.
+- Show notes with highlights saved for them: new in the library's ⋯ menu.
+- Name highlight colours: Settings → Highlight colours.
+- Make this Web Clipper note a clip: Make this a clip, in the note's right-click menu in the file list.
+- Undo the last change: the Undo link in the notice. Sidebar Jump walks to it.
+
 ## 1.6.0 (31 Dec 2026)
 
 **Vim keys that go where you expect.**
