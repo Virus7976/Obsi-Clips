@@ -1,5 +1,10 @@
 # What's new
 
+## 1.7.1 (1 Jan 2027)
+
+- Every button on a clip is reachable by key. Tab goes into the clip's buttons (Put in note, Copy, Star, More, tags, Not yet), h and l (or Tab and Shift+Tab) move along them, Enter presses, Esc goes back to the clip, and j and k move on to the next clip. The line at the bottom and the key list say so.
+- The words picker (l or Enter on a clip) is a proper keyboard list with Sidebar Jump on: j, k, gg, G, Home and End move, the number keys pick a way, and Esc closes it back onto the clip.
+
 ## 1.7.0 (31 Dec 2026)
 
 **A shorter command list.** 10 commands instead of 21: the ways in, and what you repeat.

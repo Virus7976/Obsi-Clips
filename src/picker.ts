@@ -31,6 +31,11 @@ export class PartPicker extends Modal {
 		const el = this.modalEl;
 		el.empty();
 		el.className = "prompt oc-pick";
+		// A keyboard list of its own: Sidebar Jump leaves its keys alone (j, k, gg, G, the number keys). Esc still
+		// closes it, and the keyboard goes back to the clip it came from (backOnClose).
+		this.containerEl.setAttr("data-sidebar-jump-own-keys", "");
+		el.setAttr("data-sidebar-jump-own-keys", "");
+		el.tabIndex = -1;
 		const c = this.clip;
 
 		const head = el.createDiv({ cls: "oc-pick-head" });
@@ -84,6 +89,7 @@ export class PartPicker extends Modal {
 		};
 		if (!Platform.isMobile) {
 			hint("↑↓ j k", "to navigate");
+			hint("gg G", "first or last");
 			hint("space", "to pick");
 			hint("shift ↑↓", "to pick more");
 		}
@@ -115,12 +121,16 @@ export class PartPicker extends Modal {
 		this.scope.register([], "a", (e) => this.key(e, () => this.all()));
 		this.scope.register([], "g", (e) => this.key(e, () => this.move(0)));
 		this.scope.register(["Shift"], "G", (e) => this.key(e, () => this.move(this.rows.length - 1)));
+		this.scope.register([], "Home", (e) => this.key(e, () => this.move(0)));
+		this.scope.register([], "End", (e) => this.key(e, () => this.move(this.rows.length - 1)));
 		for (let n = 1; n <= 9; n++) {
 			const w = s.ways[n - 1];
 			if (w) this.scope.register([], String(n), (e) => this.key(e, () => this.put(w.id)));
 		}
 		this.move(0);
 		this.count();
+		// The keys go to this list, not to the card left behind it in the side bar.
+		el.focus({ preventScroll: true });
 	}
 
 	onClose() {

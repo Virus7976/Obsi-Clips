@@ -22,6 +22,7 @@ export const VIM_KEYS: [string, string][] = [
 	["u", "Where it is used"],
 	["r", "Related clips: the same people, ideas or tags"],
 	["m  Menu key", "The menu of the row"],
+	["Tab", "Into the clip's buttons: Put in note, Copy, Star, More, tags, used. h and l (or Tab) move along them, Enter presses, Esc goes back to the clip"],
 	["n", "Show more"],
 	["f", "Filter"],
 	["d", "Search deeper with AI"],

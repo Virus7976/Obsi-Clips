@@ -49,6 +49,8 @@ export interface NavPlace {
 
 const SECOND_KEY_MS = 1000;
 const TOOL = ".clickable-icon, .text-icon-button, button, [role='button']";
+/** What counts as a button inside a row, for Tab and h / l on it. */
+const CONTROL = "button:not([disabled]), input[type='checkbox'], a[href], [role='button'][tabindex]";
 
 export class Nav {
 	/** The row the cursor was on last: the list goes back there from the search box and the toolbar. */
@@ -97,6 +99,19 @@ export class Nav {
 		return Array.from(this.at.root.querySelectorAll<HTMLElement>("[data-oc-stop]")).filter((el) => el.getClientRects().length > 0 && !this.at.toolbar.contains(el));
 	}
 
+	/** The buttons inside a row, as they look: top line first, left to right. */
+	controls(row: HTMLElement): HTMLElement[] {
+		// Only this row's own buttons: not those of a row inside it.
+		const all = Array.from(row.querySelectorAll<HTMLElement>(CONTROL)).filter((el) => el.parentElement?.closest("[data-oc-stop]") === row && el.getClientRects().length > 0 && !el.hasClass("is-hidden"));
+		const at = new Map(all.map((el) => [el, el.getBoundingClientRect()] as const));
+		const box = (el: HTMLElement) => at.get(el) ?? el.getBoundingClientRect();
+		return all.sort((x, y) => {
+			const a = box(x);
+			const b = box(y);
+			return Math.abs(a.top - b.top) > 6 ? a.top - b.top : a.left - b.left;
+		});
+	}
+
 	private tools(): HTMLElement[] {
 		const all = Array.from(this.at.toolbar.querySelectorAll<HTMLElement>(TOOL)).filter((el) => el.getClientRects().length > 0 && !el.hasClass("is-hidden"));
 		return all.filter((el) => !all.some((o) => o !== el && o.contains(el)));
@@ -127,7 +142,8 @@ export class Nav {
 		const { root, plugin } = this.at;
 		const a = root.doc.activeElement as HTMLElement | null;
 		if (!a || !root.contains(a) || e.isComposing || e.altKey) return false;
-		if (a.closest("input, textarea, select, [contenteditable='true']")) return false;
+		// A text box keeps its keys. A card's tick box is a button like the others.
+		if (a.closest("input:not([type='checkbox']):not([type='radio']), textarea, select, [contenteditable='true']")) return false;
 		// A menu or pop-up has its own keys. The Esc that just closed a menu is the menu's too.
 		if (root.doc.querySelector(".menu, .modal-container") || menuOpenOrJustShut()) return false;
 		const key = e.key;
@@ -179,13 +195,30 @@ export class Nav {
 			return false;
 		}
 
-		// On a button inside a row (reached with Tab): h, Esc or the arrows go back out to the row.
+		// On a button inside a row (reached with Tab): l / Tab and h / Shift+Tab move along the row's buttons, left
+		// to right; past either end, or with Esc, back to the row. j and k move on from the row, as on the row.
 		if (inRow && row) {
-			if (dir === "left" || dir === "up" || key === "Escape") {
+			const ctl = this.controls(row);
+			const tab = key === "Tab" && !ctrl;
+			if (dir === "left" || dir === "right" || tab) {
+				const by = dir === "left" || (tab && e.shiftKey) ? -1 : 1;
+				this.go(ctl[ctl.indexOf(a) + by] ?? row);
+				return true;
+			}
+			if (key === "Escape") {
 				this.go(row);
 				return true;
 			}
-			return false;
+			if (dir === "up" || dir === "down") return this.vertical(row, dir === "down" ? n : -n);
+			if (ctrl) return false;
+			if (key === "Enter" || key === " ") {
+				if (!own(a, e)) a.click();
+				return true;
+			}
+			// The clip's letters (c, s, m and the rest) still act on its clip.
+			if (own(row, e)) return true;
+			if (vim && key === "?") return this.help();
+			return key.length === 1 && !"HL:qK".includes(key);
 		}
 
 		// Not on a row (the pane itself, after the side bar opened): the keys start on the list.
@@ -201,6 +234,13 @@ export class Nav {
 			return false;
 		}
 
+		// Tab goes into the row's buttons (Copy, Star, More, tags), Shift+Tab to its last one.
+		if (key === "Tab" && !ctrl) {
+			const ctl = this.controls(row);
+			if (!ctl.length) return false;
+			this.go(e.shiftKey ? ctl[ctl.length - 1] : ctl[0]);
+			return true;
+		}
 		if (dir === "down" || dir === "up") return this.vertical(row, dir === "down" ? n : -n);
 		if (dir === "left") return this.left(row);
 		if (dir === "right") return this.right(row);
@@ -408,11 +448,11 @@ export class Nav {
 		let keys: [string, string][];
 		if (a === this.at.search) keys = [["↵", "to the list"], ["esc", "to the list"]];
 		else if (this.tools().includes(a)) keys = [[v("h l", "← →"), "move"], ["↵", "press"], [v("j", "↓"), "back to the list"]];
-		else if (row && row !== a) keys = [["↵", "press"], [v("h", "←"), "back to the clip"]];
+		else if (row && row !== a) keys = [[v("h l", "← →") + " tab", "move"], ["↵", "press"], ["esc", row.dataset.ocStop === "card" ? "back to the clip" : "back to the row"]];
 		else if (row?.dataset.ocStop === "card")
 			keys = grid
-				? [[v("h j k l", "← ↓ ↑ →"), "move"], ["↵", "pick words"], ...(vim ? ([["m", "menu"], ["gi", "search"]] as [string, string][]) : [])]
-				: [[v("j k", "↓ ↑"), "move"], [v("l", "→ ↵"), "pick words"], [v("h", "←"), "to its group"], ...(vim ? ([["m", "menu"], ["gi", "search"]] as [string, string][]) : [])];
+				? [[v("h j k l", "← ↓ ↑ →"), "move"], ["↵", "pick words"], ["tab", "its buttons"], ...(vim ? ([["m", "menu"], ["gi", "search"]] as [string, string][]) : [])]
+				: [[v("j k", "↓ ↑"), "move"], [v("l", "→ ↵"), "pick words"], [v("h", "←"), "to its group"], ["tab", "its buttons"], ...(vim ? ([["m", "menu"], ["gi", "search"]] as [string, string][]) : [])];
 		else if (row?.dataset.ocStop === "group") keys = [[v("j k", "↓ ↑"), "move"], [v("h", "←"), "fold"], [v("l", "→"), "open"], ...(vim ? ([["gi", "search"]] as [string, string][]) : [])];
 		else keys = [[v("j k", "↓ ↑"), "move"], ["↵", "press"], ...(vim ? ([["gi", "search"]] as [string, string][]) : [])];
 		if (vim) keys.push(["?", "all keys"]);
